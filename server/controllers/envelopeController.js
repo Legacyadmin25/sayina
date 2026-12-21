@@ -1524,8 +1524,9 @@ const signEnvelopeWithToken = async (req, res, next) => {
           ip_address: req.ip,
           user_agent: req.headers['user-agent'] || null,
           compliance_given: Boolean(compliance_given),
-          compliance_timestamp: Number.isNaN(complianceTimestamp.getTime()) ? trx.fn.now() : complianceTimestamp.toISOString(),
-          compliance_ip: req.ip,
+          compliance_given_at: Number.isNaN(complianceTimestamp.getTime()) ? trx.fn.now() : complianceTimestamp.toISOString(),
+          compliance_via: 'web',
+          compliance_metadata: JSON.stringify({ ip: req.ip, user_agent: req.headers['user-agent'] || null }),
           updated_at: trx.fn.now()
         });
 

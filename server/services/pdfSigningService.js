@@ -475,7 +475,7 @@ const generateCertificateOfCompletion = async ({
       color: mutedText
     });
     const consentText = signer.compliance_given
-      ? `ECT Act / POPIA Consent: GIVEN (${formatShortUtc(signer.compliance_timestamp || signer.signed_at || signer.completed_at)})`
+      ? `ECT Act / POPIA Consent: GIVEN (${formatShortUtc(signer.compliance_given_at || signer.compliance_timestamp || signer.signed_at || signer.completed_at)})`
       : 'ECT Act / POPIA Consent: Not recorded';
     page.drawText(safeText(consentText, 85), {
       x: MARGIN_X + 210,

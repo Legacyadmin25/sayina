@@ -295,8 +295,7 @@ const getEnvelopeAuditTrail = async (req, res, next) => {
         'signed_at',
         'completed_at',
         'compliance_given',
-        'compliance_timestamp',
-        'compliance_ip',
+        'compliance_given_at',
         'ip_address',
         'order'
       )
@@ -338,8 +337,8 @@ const getEnvelopeAuditTrail = async (req, res, next) => {
           name: `${s.first_name || ''} ${s.last_name || ''}`.trim() || s.email,
           email: s.email
         },
-        timestamp: s.compliance_timestamp || s.signed_at || s.completed_at,
-        ip_address: s.compliance_ip || s.ip_address,
+        timestamp: s.compliance_given_at || s.signed_at || s.completed_at,
+        ip_address: s.ip_address,
         consent_text: 'ECT Act 25 of 2002 & POPIA electronic signature consent'
       }));
 
