@@ -96,7 +96,7 @@ async function main() {
       };
       if (phone) updates.phone = phone;
       if (passwordArg) {
-        updates.password_hash = await bcrypt.hash(passwordArg, 10);
+        updates.password = await bcrypt.hash(passwordArg, 10);
       }
       [user] = await trx('users')
         .where({ id: user.id })
@@ -112,7 +112,7 @@ async function main() {
         .insert({
           id: uuidv4(),
           email,
-          password_hash: passwordHash,
+          password: passwordHash,
           first_name: firstName,
           last_name: lastName,
           phone: phone || null,
