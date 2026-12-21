@@ -7,12 +7,17 @@ const API = process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1';
 interface OrgUser {
   id: string;
   email: string;
-  firstName: string;
-  lastName: string;
+  first_name?: string;
+  last_name?: string;
+  firstName?: string;
+  lastName?: string;
   role: string;
-  isActive: boolean;
-  isEmailVerified: boolean;
-  lastLogin: string | null;
+  is_active?: boolean;
+  isActive?: boolean;
+  is_email_verified?: boolean;
+  isEmailVerified?: boolean;
+  last_login?: string | null;
+  lastLogin?: string | null;
 }
 
 function getToken() {
@@ -37,6 +42,15 @@ export default function AccountPage() {
   const [inviteError, setInviteError] = useState('');
   const [inviteSuccess, setInviteSuccess] = useState('');
 
+  // Live billing summary
+  const [subSummary, setSubSummary] = useState<{ plan_name: string; price: number; envelopes_used: number; envelope_limit: number; sms_balance: number } | null>(null);
+
+  // Account deletion (POPIA & App Store / Play Store compliance)
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
   useEffect(() => {
     const name = localStorage.getItem('sayina_user_name') || '';
     const email = localStorage.getItem('sayina_user_email') || '';
@@ -45,7 +59,34 @@ export default function AccountPage() {
     setEditName(name);
     setEditEmail(email);
     loadTeam();
+    loadBillingSummary();
   }, []);
+
+  const loadBillingSummary = async () => {
+    const token = getToken();
+    if (!token) return;
+    try {
+      const [subRes, smsRes] = await Promise.all([
+        fetch(`${API}/billing/subscription`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API}/billing/sms-credits`, { headers: { Authorization: `Bearer ${token}` } }),
+      ]);
+      const subJson = subRes.ok ? await subRes.json() : null;
+      const smsJson = smsRes.ok ? await smsRes.json() : null;
+      const sub = subJson?.data?.subscription;
+      const smsBal = Number(smsJson?.data?.balance ?? smsJson?.data?.sms_credits ?? sub?.sms_balance ?? 0);
+      if (sub) {
+        setSubSummary({
+          plan_name: sub.plan_name || 'Free',
+          price: Number(sub.price || 0),
+          envelopes_used: Number(sub.envelopes_used || 0),
+          envelope_limit: Number(sub.envelope_limit || 0),
+          sms_balance: smsBal,
+        });
+      }
+    } catch {
+      // non-critical
+    }
+  };
 
   const loadTeam = async () => {
     setTeamLoading(true);
@@ -96,14 +137,64 @@ export default function AccountPage() {
     }
   };
 
-  const handleSaveProfile = () => {
-    localStorage.setItem('sayina_user_name', editName);
-    localStorage.setItem('sayina_user_email', editEmail);
-    setUserName(editName);
-    setUserEmail(editEmail);
+  const handleSaveProfile = async () => {
+    const token = getToken();
+    const parts = editName.trim().split(/\s+/);
+    const first_name = parts[0] || '';
+    const last_name = parts.slice(1).join(' ') || '';
+
+    if (token && first_name) {
+      try {
+        await fetch(`${API}/auth/profile`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ first_name, last_name }),
+        });
+      } catch {
+        // Fallback still updates UI
+      }
+    }
+
+    localStorage.setItem('sayina_user_name', editName.trim());
+    localStorage.setItem('sayina_user_email', editEmail.trim());
+    setUserName(editName.trim());
+    setUserEmail(editEmail.trim());
     setEditing(false);
     setSaved(true);
     setTimeout(() => setSaved(false), 3000);
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDeleteError('');
+    if (!deletePassword) {
+      setDeleteError('Please enter your password to confirm.');
+      return;
+    }
+    setDeleting(true);
+    try {
+      const res = await fetch(`${API}/users/account`, {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${getToken()}`,
+        },
+        body: JSON.stringify({ password: deletePassword }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.message || 'Could not delete account');
+      ['token', 'refreshToken', 'sayina_user_name', 'sayina_user_email', 'sayina_user_role', 'sayina_pending_promo'].forEach((k) =>
+        localStorage.removeItem(k)
+      );
+      window.location.href = '/';
+    } catch (err: any) {
+      setDeleteError(err.message || 'Could not delete account');
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
@@ -305,15 +396,19 @@ export default function AccountPage() {
             <p className="text-sm text-gray-400 italic">No team members yet. Use "Invite User" to add someone.</p>
           ) : (
             <div className="divide-y divide-gray-50">
-              {teamUsers.map(u => (
+              {teamUsers.map(u => {
+                const fn = u.first_name || u.firstName || '';
+                const ln = u.last_name || u.lastName || '';
+                const verified = u.is_email_verified ?? u.isEmailVerified ?? false;
+                return (
                 <div key={u.id} className="py-3 flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-xs font-bold text-gray-600">
-                      {(u.firstName?.[0] || u.email[0]).toUpperCase()}
+                      {(fn[0] || u.email[0]).toUpperCase()}
                     </div>
                     <div>
                       <p className="text-sm font-medium text-gray-800">
-                        {u.firstName && u.lastName ? `${u.firstName} ${u.lastName}` : u.email}
+                        {fn && ln ? `${fn} ${ln}` : (fn || ln || u.email)}
                       </p>
                       <p className="text-xs text-gray-400">{u.email}</p>
                     </div>
@@ -324,12 +419,13 @@ export default function AccountPage() {
                     }`}>
                       {u.role === 'org_admin' ? 'Admin' : 'User'}
                     </span>
-                    {!u.isEmailVerified && (
+                    {!verified && (
                       <span className="text-xs px-2 py-0.5 rounded-full bg-yellow-50 text-yellow-600 font-medium">Pending</span>
                     )}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -350,8 +446,18 @@ export default function AccountPage() {
           </div>
           <div className="flex items-center justify-between">
             <div>
-              <p className="font-medium text-gray-900">Starter Plan — R150/month</p>
-              <p className="text-sm text-gray-400 mt-0.5">0 of 5 envelopes used this month</p>
+              <p className="font-medium text-gray-900">
+                {subSummary
+                  ? `${subSummary.plan_name} Plan${subSummary.price > 0 ? ` — R${(subSummary.price / 100).toFixed(0)}/month` : ' — Free'}`
+                  : 'Loading plan...'}
+              </p>
+              <p className="text-sm text-gray-400 mt-0.5">
+                {subSummary
+                  ? (subSummary.envelope_limit >= 999999
+                      ? `${subSummary.envelopes_used} envelopes used this month`
+                      : `${subSummary.envelopes_used} of ${subSummary.envelope_limit} envelopes used this month`)
+                  : 'View or upgrade your subscription'}
+              </p>
             </div>
             <Link href="/account/subscription">
               <button className="border border-gray-200 hover:border-[#D4A832] text-gray-700 hover:text-[#D4A832] font-medium px-4 py-2 rounded-lg text-sm transition-colors">
@@ -377,7 +483,9 @@ export default function AccountPage() {
           </div>
           <div className="flex items-center justify-between">
             <div>
-              <p className="font-medium text-gray-900">5 SMS OTP credits included with Starter</p>
+              <p className="font-medium text-gray-900">
+                {subSummary ? `${subSummary.sms_balance} SMS OTP credits available` : 'Loading SMS balance...'}
+              </p>
               <p className="text-sm text-gray-400 mt-0.5">Each envelope can request OTP verification from signers</p>
             </div>
             <Link href="/account/sms-topup">
@@ -405,14 +513,14 @@ export default function AccountPage() {
             <div className="flex items-center justify-between py-2 border-b border-gray-50">
               <div>
                 <p className="text-sm font-medium text-gray-700">Password</p>
-                <p className="text-xs text-gray-400">Last changed: unknown</p>
+                <p className="text-xs text-gray-400">Reset using a 6-digit email verification code</p>
               </div>
-              <a
-                href={`mailto:support@sayina.co.za?subject=Password Reset Request&body=Please reset the password for my account: ${userEmail}`}
+              <Link
+                href="/auth/forgot-password"
                 className="border border-gray-200 hover:border-[#D4A832] text-gray-700 hover:text-[#D4A832] font-medium px-4 py-2 rounded-lg text-sm transition-colors"
               >
-                Reset via Email
-              </a>
+                Reset Password
+              </Link>
             </div>
             <div className="flex items-center justify-between py-2">
               <div>
@@ -423,6 +531,62 @@ export default function AccountPage() {
             </div>
           </div>
         </div>
+
+        {/* Danger Zone — Account Deletion (POPIA & App Store / Play Store compliance) */}
+        <div className="bg-white rounded-xl shadow-sm p-6 border border-red-100">
+          <h3 className="font-semibold text-red-700 mb-1">Delete Account</h3>
+          <p className="text-xs text-gray-500 mb-4">
+            Permanently deactivate your account and remove personal details in line with POPIA. Signed document audit records remain preserved as required by the ECT Act.
+          </p>
+          <button
+            onClick={() => { setShowDeleteModal(true); setDeleteError(''); setDeletePassword(''); }}
+            className="border border-red-300 text-red-600 hover:bg-red-50 font-medium px-4 py-2 rounded-lg text-sm transition-colors"
+          >
+            Delete My Account
+          </button>
+        </div>
+
+        {showDeleteModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
+              <h3 className="text-lg font-bold text-gray-900 mb-2">Confirm Account Deletion</h3>
+              <p className="text-sm text-gray-600 mb-4">
+                This action cannot be undone. Enter your password to permanently delete your account.
+              </p>
+              {deleteError && (
+                <div className="mb-3 p-2.5 bg-red-50 border border-red-200 text-red-700 rounded-lg text-xs">
+                  {deleteError}
+                </div>
+              )}
+              <form onSubmit={handleDeleteAccount} className="space-y-4">
+                <input
+                  type="password"
+                  required
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-400"
+                />
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowDeleteModal(false)}
+                    className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={deleting}
+                    className="px-4 py-2 text-sm font-semibold bg-red-600 hover:bg-red-700 text-white rounded-lg disabled:opacity-50"
+                  >
+                    {deleting ? 'Deleting...' : 'Confirm Delete'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
 
       </div>
     </DashboardLayout>

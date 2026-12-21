@@ -9,6 +9,9 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { PDFDocument } = require('pdf-lib');
 const axios = require('axios');
+const { buildKey, uploadBuffer, getFileBuffer } = require('../services/storageService');
+const { sendEmail } = require('../services/emailService');
+const { stampSignedDocument, generateCertificateOfCompletion } = require('../services/pdfSigningService');
 
 /**
  * @desc    Create a new envelope
@@ -599,7 +602,7 @@ const sendEnvelope = async (req, res, next) => {
       .count('id as count')
       .first();
 
-    if (documentCount.count === 0) {
+    if (parseInt(documentCount?.count || 0, 10) === 0) {
       throw new ApiError(400, 'Envelope must have at least one document to be sent');
     }
 
@@ -609,7 +612,7 @@ const sendEnvelope = async (req, res, next) => {
       .count('id as count')
       .first();
 
-    if (signerCount.count === 0) {
+    if (parseInt(signerCount?.count || 0, 10) === 0) {
       throw new ApiError(400, 'Envelope must have at least one signer to be sent');
     }
 
@@ -624,7 +627,7 @@ const sendEnvelope = async (req, res, next) => {
         .count('id as count')
         .first();
 
-      if (fieldCount.count === 0) {
+      if (parseInt(fieldCount?.count || 0, 10) === 0) {
         throw new ApiError(400, 'All documents must have at least one field to be signed');
       }
     }
@@ -632,46 +635,87 @@ const sendEnvelope = async (req, res, next) => {
     // Get organization's SMS credit balance
     const organization = await db('organizations')
       .where({ id: orgId })
-      .select('sms_credits')
+      .select('sms_credits', 'name')
       .first();
 
     // Get signers to send notifications
     const signers = await db('signers')
       .where({ envelope_id: id })
       .orderBy('order', 'asc')
-      .select('id', 'email', 'first_name', 'last_name', 'order');
+      .select('id', 'email', 'first_name', 'last_name', 'order', 'role');
+
+    const activeSigners = signers.filter((s) => !['cc', 'viewer'].includes(s.role));
 
     // Check if organization has enough SMS credits
-    if (organization.sms_credits < signers.length) {
+    if ((organization?.sms_credits || 0) < activeSigners.length) {
       throw new ApiError(400, 'Not enough SMS credits to send envelope. Please top up your SMS credits.');
     }
 
-    // Generate signing URLs and access tokens for each signer
+    const expiryDays = Number(envelope.expiry_days) || 30;
+    const baseClientUrl = process.env.APP_URL || process.env.CLIENT_URL || 'https://sayina.co.za';
+
+    // Generate signing URLs and access tokens for each active signer
     const signingUrls = [];
-    for (const signer of signers) {
+    for (const signer of activeSigners) {
       const accessToken = uuidv4();
-      
-      // Store token in Redis with expiry
+
+      // Store token in Redis (best-effort) and persist on signers row for durability
       const expiryDate = new Date();
-      expiryDate.setDate(expiryDate.getDate() + envelope.expiry_days);
-      
-      await redisClient.set(
-        `signing_token:${accessToken}`,
-        JSON.stringify({
-          envelope_id: id,
-          signer_id: signer.id,
-          expiry: expiryDate.toISOString()
-        }),
-        'EX',
-        envelope.expiry_days * 24 * 60 * 60
-      );
+      expiryDate.setDate(expiryDate.getDate() + expiryDays);
+
+      await db('signers')
+        .where({ id: signer.id })
+        .update({ signing_token: accessToken, updated_at: db.fn.now() });
+
+      try {
+        await redisClient.set(
+          `signing_token:${accessToken}`,
+          JSON.stringify({
+            envelope_id: id,
+            signer_id: signer.id,
+            expiry: expiryDate.toISOString()
+          }),
+          'EX',
+          expiryDays * 24 * 60 * 60
+        );
+      } catch (redisErr) {
+        console.error('Redis signing token error:', redisErr.message);
+      }
+
+      const signingUrl = `${baseClientUrl}/sign/${accessToken}`;
+      const signerName = `${signer.first_name || ''} ${signer.last_name || ''}`.trim() || signer.email;
 
       signingUrls.push({
         signer_id: signer.id,
         signer_email: signer.email,
-        signer_name: `${signer.first_name} ${signer.last_name}`,
-        signing_url: `${process.env.CLIENT_URL}/sign/${accessToken}`
+        signer_name: signerName,
+        signing_url: signingUrl
       });
+
+      // Send invitation email (uses Resend when RESEND_API_KEY is set)
+      try {
+        await sendEmail(
+          signer.email,
+          `Please sign: "${envelope.name}"`,
+          `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
+            <div style="background-color:#1a1a1a;padding:20px;text-align:center;border-radius:8px 8px 0 0;">
+              <h2 style="color:#D4A832;margin:0;">Document Signature Request</h2>
+            </div>
+            <div style="padding:24px;border:1px solid #e5e7eb;border-top:none;">
+              <p>Hi ${signerName},</p>
+              <p><strong>${organization?.name || 'Sayina'}</strong> has invited you to review and sign: <strong>${envelope.name}</strong></p>
+              ${envelope.message ? `<p style="color:#4b5563;">${envelope.message}</p>` : ''}
+              <p style="margin:24px 0;text-align:center;">
+                <a href="${signingUrl}" style="background:#D4A832;color:#fff;padding:12px 24px;text-decoration:none;border-radius:6px;font-weight:bold;display:inline-block;">Review &amp; Sign Document</a>
+              </p>
+              <p style="color:#666;font-size:13px;">Or copy this link into your browser:<br>${signingUrl}</p>
+              <p style="color:#666;font-size:13px;">This signing link is unique to you and expires in ${expiryDays} days.</p>
+            </div>
+          </div>`
+        );
+      } catch (emailErr) {
+        console.error(`Email failed for ${signer.email}:`, emailErr.message);
+      }
     }
 
     // Update envelope status to 'sent'
@@ -683,10 +727,10 @@ const sendEnvelope = async (req, res, next) => {
         updated_at: db.fn.now()
       });
 
-    // Update first signer status to 'current'
-    if (signers.length > 0) {
+    // Update first active signer status to 'current'
+    if (activeSigners.length > 0) {
       await db('signers')
-        .where({ id: signers[0].id })
+        .where({ id: activeSigners[0].id })
         .update({
           status: 'current',
           updated_at: db.fn.now()
@@ -694,19 +738,21 @@ const sendEnvelope = async (req, res, next) => {
     }
 
     // Deduct SMS credits
-    await db('organizations')
-      .where({ id: orgId })
-      .decrement('sms_credits', signers.length);
+    if (activeSigners.length > 0) {
+      await db('organizations')
+        .where({ id: orgId })
+        .decrement('sms_credits', activeSigners.length);
+    }
 
     // Log SMS credit usage
     await db('sms_logs').insert({
       org_id: orgId,
       envelope_id: id,
-      count: signers.length,
+      count: activeSigners.length,
       action: 'envelope_sent',
       metadata: JSON.stringify({
         envelope_name: envelope.name,
-        signer_count: signers.length
+        signer_count: activeSigners.length
       })
     });
 
@@ -716,8 +762,8 @@ const sendEnvelope = async (req, res, next) => {
       user_id: userId,
       action: 'envelope_sent',
       metadata: JSON.stringify({
-        signer_count: signers.length,
-        expiry_days: envelope.expiry_days
+        signer_count: activeSigners.length,
+        expiry_days: expiryDays
       }),
       ip_address: req.ip,
       user_agent: req.headers['user-agent']
@@ -955,8 +1001,16 @@ const submitWizard = (req, res, next) => {
         origMime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
       ) {
         try {
-          const { execSync } = require('child_process');
-          execSync(`libreoffice --headless --convert-to pdf --outdir "${path.dirname(filePath)}" "${filePath}"`, { timeout: 30000 });
+          const ext = path.extname(filePath).toLowerCase();
+          if (!['.doc', '.docx'].includes(ext)) {
+            throw new Error(`Unsupported Word extension: ${ext}`);
+          }
+          const { execFileSync } = require('child_process');
+          execFileSync(
+            'libreoffice',
+            ['--headless', '--convert-to', 'pdf', '--outdir', path.dirname(filePath), filePath],
+            { timeout: 30000 }
+          );
           const pdfPath = filePath.replace(/\.docx?$/i, '.pdf');
           if (fs.existsSync(pdfPath)) {
             fs.unlinkSync(filePath);
@@ -992,13 +1046,24 @@ const submitWizard = (req, res, next) => {
         expiry_days: 30,
       });
 
-      // ── Save document ──────────────────────────────────────────────────────
+      // ── Save document to persistent storage (S3 af-south-1 or dev local) ──
       const documentId = uuidv4();
+      const storageKey = buildKey('documents', `${documentId}-${fileName}`);
+      const stored = await uploadBuffer(storageKey, fileBuf, fileType, {
+        envelope_id: envelopeId,
+        document_id: documentId
+      });
+      const storedPath = stored.uri || stored.key;
+
+      if (stored.storage === 's3' && fs.existsSync(filePath)) {
+        try { fs.unlinkSync(filePath); } catch (_) {}
+      }
+
       await db('documents').insert({
         id:          documentId,
         envelope_id: envelopeId,
         name:        fileName,
-        file_path:   filePath,
+        file_path:   storedPath,
         file_type:   fileType,
         file_size:   fileSize,
         sha256_hash: hash,
@@ -1041,31 +1106,27 @@ const submitWizard = (req, res, next) => {
         };
       }
 
-      // ── Insert fields ──────────────────────────────────────────────────────
+      // ── Insert fields using canonical DB schema columns ────────────────────
+      const ALLOWED_DB_TYPES = ['signature', 'initial', 'date', 'text', 'checkbox'];
       for (const field of fields) {
         const signer = signerMap[field.signerId];
         if (!signer) continue;
-        const dbType = FIELD_TYPE_MAP[field.type] || field.type;
-        try {
-          await db('fields').insert({
-            id:           uuidv4(),
-            document_id:  documentId,
-            envelope_id:  envelopeId,
-            signer_id:    signer.id,
-            type:         dbType,
-            page:         field.page || 1,
-            x_position:   field.x,
-            y_position:   field.y,
-            width:        field.width,
-            height:       field.height,
-            label:        field.label || null,
-            required:     field.required !== false,
-            created_by:   userId,
-          });
-        } catch (fieldErr) {
-          console.error('Error inserting field:', fieldErr.message);
-          // Non-fatal — continue with other fields
-        }
+        const rawType = FIELD_TYPE_MAP[field.type] || field.type;
+        const dbType = ALLOWED_DB_TYPES.includes(rawType) ? rawType : 'text';
+        await db('fields').insert({
+          id:          uuidv4(),
+          document_id: documentId,
+          signer_id:   signer.id,
+          type:        dbType,
+          page:        parseInt(field.page, 10) || 1,
+          x:           Number(field.x) || 0,
+          y:           Number(field.y) || 0,
+          width:       Number(field.width) || 150,
+          height:      Number(field.height) || 40,
+          required:    field.required !== false,
+          label:       field.label || null,
+          options:     field.options ? JSON.stringify(field.options) : null,
+        });
       }
 
       // CC/viewer recipients are notified later (after the first signer signs)
@@ -1073,12 +1134,18 @@ const submitWizard = (req, res, next) => {
 
       // ── Generate signing tokens + send emails ──────────────────────────────
       const signingUrls = [];
+      const baseClientUrl = process.env.APP_URL || process.env.CLIENT_URL || 'http://localhost:3000';
       for (const signer of Object.values(signerMap)) {
         if (signer.role === 'cc' || signer.role === 'viewer') continue;
 
         const accessToken = uuidv4();
 
-        // Store token in Redis (best-effort)
+        // Persist signing token in DB for durability across Redis restarts
+        await db('signers')
+          .where({ id: signer.id })
+          .update({ signing_token: accessToken, updated_at: db.fn.now() });
+
+        // Store token in Redis (best-effort fast lookup)
         try {
           await redisClient.set(
             `signing_token:${accessToken}`,
@@ -1090,7 +1157,7 @@ const submitWizard = (req, res, next) => {
           console.error('Redis signing token error:', redisErr.message);
         }
 
-        const signingUrl = `${process.env.CLIENT_URL || 'http://localhost:3000'}/sign/${accessToken}`;
+        const signingUrl = `${baseClientUrl}/sign/${accessToken}`;
         signingUrls.push({
           signer_id:    signer.id,
           signer_email: signer.email,
@@ -1098,49 +1165,34 @@ const submitWizard = (req, res, next) => {
           signing_url:  signingUrl,
         });
 
-        // Send invitation email (best-effort — never fails the whole request)
+        // Send invitation email via unified emailService (Resend in prod, SMTP fallback in dev)
         try {
-          if (process.env.RESEND_API_KEY) {
-            await axios.post(
-              'https://api.resend.com/emails',
-              {
-                from:    process.env.EMAIL_FROM || 'Sayina <onboarding@resend.dev>',
-                to:      signer.email,
-                subject: `Please sign: "${origName}"`,
-                html: `
-                  <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
-                    <div style="background-color:#3a86ff;padding:20px;text-align:center;border-radius:5px 5px 0 0;">
-                      <h2 style="color:#ffffff;margin:0;">Document Signature Request</h2>
-                    </div>
-                    <div style="padding:20px;">
-                      <p>Hi ${signer.name},</p>
-                      <p>You have been invited to review and sign the document: <strong>${origName}</strong></p>
-                      <p style="margin:24px 0;text-align:center;">
-                        <a href="${signingUrl}"
-                           style="background:#3a86ff;color:#fff;padding:12px 24px;text-decoration:none;border-radius:5px;font-weight:bold;display:inline-block;">
-                          Review &amp; Sign Document
-                        </a>
-                      </p>
-                      <p style="color:#666;font-size:13px;">Or copy this link into your browser:<br>${signingUrl}</p>
-                      <p style="color:#666;font-size:13px;">This signing link is unique to you and should not be shared. It expires in 30 days.</p>
-                    </div>
-                    <div style="background-color:#f8f9fa;padding:15px;text-align:center;font-size:12px;color:#666;border-top:1px solid #eee;">
-                      <p>&copy; ${new Date().getFullYear()} Sayina. All rights reserved.</p>
-                      <p>Powered by <strong>Sayina</strong> E-Signature Service</p>
-                    </div>
-                  </div>`,
-              },
-              { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' } }
-            );
-          } else {
-            // Fall back to existing SMTP email service
-            const { sendSigningInvitation } = require('../services/emailService');
-            await sendSigningInvitation(signer.email, signer.name, {
-              envelope_name: origName,
-              signing_url:   signingUrl,
-              organization_name: 'Sayina',
-            });
-          }
+          await sendEmail(
+            signer.email,
+            `Please sign: "${origName}"`,
+            `
+              <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
+                <div style="background-color:#1a1a1a;padding:20px;text-align:center;border-radius:8px 8px 0 0;">
+                  <h2 style="color:#D4A832;margin:0;">Document Signature Request</h2>
+                </div>
+                <div style="padding:24px;border:1px solid #e5e7eb;border-top:none;">
+                  <p>Hi ${signer.name},</p>
+                  <p>You have been invited to review and sign the document: <strong>${origName}</strong></p>
+                  <p style="margin:24px 0;text-align:center;">
+                    <a href="${signingUrl}"
+                       style="background:#D4A832;color:#fff;padding:12px 24px;text-decoration:none;border-radius:6px;font-weight:bold;display:inline-block;">
+                      Review &amp; Sign Document
+                    </a>
+                  </p>
+                  <p style="color:#666;font-size:13px;">Or copy this link into your browser:<br>${signingUrl}</p>
+                  <p style="color:#666;font-size:13px;">This signing link is unique to you and should not be shared. It expires in 30 days.</p>
+                </div>
+                <div style="background-color:#f8f9fa;padding:15px;text-align:center;font-size:12px;color:#666;border-top:1px solid #eee;">
+                  <p>&copy; ${new Date().getFullYear()} Sayina. All rights reserved.</p>
+                  <p>Powered by <strong>Sayina</strong> E-Signature Service</p>
+                </div>
+              </div>`
+          );
         } catch (emailErr) {
           console.error(`Email failed for ${signer.email}:`, emailErr.message);
         }
@@ -1185,26 +1237,52 @@ const submitWizard = (req, res, next) => {
 };
 
 /**
+ * Resolve a signing token via Redis (fast path) with durable PostgreSQL fallback.
+ */
+const resolveSigningToken = async (token) => {
+  if (!token) return null;
+
+  try {
+    const tokenData = await redisClient.get(`signing_token:${token}`);
+    if (tokenData) {
+      const parsed = JSON.parse(tokenData);
+      if (parsed.expiry && new Date(parsed.expiry) < new Date()) {
+        return { expired: true };
+      }
+      return { envelope_id: parsed.envelope_id, signer_id: parsed.signer_id };
+    }
+  } catch (redisErr) {
+    console.error('Redis signing token lookup error:', redisErr.message);
+  }
+
+  // Fallback to DB column so signing links survive Redis restarts
+  const signerRow = await db('signers')
+    .where({ signing_token: token })
+    .select('id', 'envelope_id')
+    .first();
+
+  if (!signerRow) return null;
+  return { envelope_id: signerRow.envelope_id, signer_id: signerRow.id };
+};
+
+/**
  * @desc    Get envelope data for external signer (public, token-based)
- * @route   GET /api/v1/signing/:token
- * @access  Public (validated via Redis signing token)
+ * @route   GET /api/v1/envelopes/:token/signing
+ * @access  Public (validated via Redis or DB signing token)
  */
 const getEnvelopeForSigning = async (req, res, next) => {
   try {
     const { token } = req.params;
+    const resolved = await resolveSigningToken(token);
 
-    // Look up signing token in Redis
-    const tokenData = await redisClient.get(`signing_token:${token}`);
-    if (!tokenData) {
+    if (!resolved) {
       return next(new ApiError(401, 'Not authorized, invalid token'));
     }
-
-    const { envelope_id, signer_id, expiry } = JSON.parse(tokenData);
-
-    // Check expiry if stored in payload
-    if (expiry && new Date(expiry) < new Date()) {
+    if (resolved.expired) {
       return next(new ApiError(401, 'Signing link has expired'));
     }
+
+    const { envelope_id, signer_id } = resolved;
 
     // Get envelope
     const envelope = await db('envelopes')
@@ -1236,7 +1314,7 @@ const getEnvelopeForSigning = async (req, res, next) => {
     // Get document
     const document = await db('documents')
       .where({ envelope_id: envelope_id })
-      .select('id', 'name', 'file_path')
+      .select('id', 'name', 'file_path', 'page_count')
       .first();
 
     if (!document) {
@@ -1248,32 +1326,458 @@ const getEnvelopeForSigning = async (req, res, next) => {
       .where({ document_id: document.id, signer_id: signer_id })
       .select('*');
 
-    // Build file URL — handle both absolute paths and relative paths
-    let fileUrl = null;
-    if (document.file_path) {
-      const basename = path.basename(document.file_path);
-      // Check if file is in a subdirectory of uploads
-      const docDir = path.basename(path.dirname(document.file_path));
-      fileUrl = docDir === 'documents' ? `/uploads/documents/${basename}` : `/uploads/${basename}`;
-    }
-
     res.status(200).json({
       envelope: {
         id: envelope.id,
         name: envelope.name,
-        fileUrl,
+        fileUrl: `/api/v1/envelopes/${token}/document`,
+        documentId: document.id,
+        documentName: document.name,
+        pageCount: document.page_count || 1,
         orgId: envelope.org_id,
       },
       signer: {
         id: signer.id,
-        name: signer.first_name
-          ? `${signer.first_name} ${signer.last_name}`
-          : signer.name || signer.email,
+        name: `${signer.first_name || ''} ${signer.last_name || ''}`.trim() || signer.email,
         email: signer.email,
+        phone: signer.phone || null,
         status: signer.status,
+        compliance_given: Boolean(signer.compliance_given),
       },
       fields,
-      requiresOTP: false,
+      requiresOTP: Boolean(signer.phone),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Stream primary document PDF for external signer (public, token-validated)
+ * @route   GET /api/v1/envelopes/:token/document
+ * @access  Public (validated via Redis or DB signing token)
+ */
+const streamSigningDocument = async (req, res, next) => {
+  try {
+    const { token } = req.params;
+    const resolved = await resolveSigningToken(token);
+
+    if (!resolved) {
+      return next(new ApiError(401, 'Not authorized, invalid token'));
+    }
+    if (resolved.expired) {
+      return next(new ApiError(401, 'Signing link has expired'));
+    }
+
+    const { envelope_id, signer_id } = resolved;
+
+    const envelope = await db('envelopes')
+      .where({ id: envelope_id })
+      .select('id', 'status')
+      .first();
+
+    if (!envelope) {
+      return next(new ApiError(404, 'Envelope not found'));
+    }
+
+    if (['cancelled', 'expired'].includes(envelope.status)) {
+      return next(new ApiError(410, `This envelope has been ${envelope.status}`));
+    }
+
+    const signer = await db('signers')
+      .where({ id: signer_id, envelope_id })
+      .select('id', 'status')
+      .first();
+
+    if (!signer || ['signed', 'completed', 'declined', 'cancelled'].includes(signer.status)) {
+      return next(new ApiError(403, 'Signer access is no longer valid'));
+    }
+
+    const document = await db('documents')
+      .where({ envelope_id })
+      .select('id', 'name', 'file_path', 'file_type')
+      .first();
+
+    if (!document) {
+      return next(new ApiError(404, 'Document not found'));
+    }
+
+    let fileBuffer;
+    try {
+      fileBuffer = await getFileBuffer(document.file_path);
+    } catch (_) {
+      return next(new ApiError(404, 'Document file not found'));
+    }
+
+    const safeName = path.basename(document.name || 'document.pdf').replace(/["\r\n]/g, '_');
+    res.setHeader('Content-Type', document.file_type || 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(fileBuffer);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Submit completed field values / signatures for external signer (public, token-based)
+ * @route   POST /api/v1/envelopes/:token/sign
+ * @access  Public (validated via Redis or DB signing token)
+ */
+const signEnvelopeWithToken = async (req, res, next) => {
+  try {
+    const { token } = req.params;
+    const resolved = await resolveSigningToken(token);
+
+    if (!resolved) {
+      return next(new ApiError(401, 'Not authorized, invalid token'));
+    }
+    if (resolved.expired) {
+      return next(new ApiError(401, 'Signing link has expired'));
+    }
+
+    const { envelope_id, signer_id } = resolved;
+
+    const envelope = await db('envelopes').where({ id: envelope_id }).first();
+    if (!envelope) {
+      return next(new ApiError(404, 'Envelope not found'));
+    }
+    if (['cancelled', 'expired'].includes(envelope.status)) {
+      return next(new ApiError(410, `This envelope has been ${envelope.status}`));
+    }
+    if (envelope.status === 'completed') {
+      return next(new ApiError(400, 'This envelope has already been completed'));
+    }
+
+    const signer = await db('signers').where({ id: signer_id, envelope_id }).first();
+    if (!signer) {
+      return next(new ApiError(404, 'Signer not found'));
+    }
+    if (['signed', 'completed', 'declined', 'cancelled'].includes(signer.status)) {
+      return next(new ApiError(403, 'You have already completed or exited this signing request'));
+    }
+
+    const { fields: submittedFields = [], compliance_given = true, compliance_at } = req.body || {};
+
+    // Load signer's fields for this envelope's documents
+    const envelopeDocs = await db('documents')
+      .where({ envelope_id })
+      .orderBy('created_at', 'asc');
+    if (envelopeDocs.length === 0) {
+      return next(new ApiError(404, 'No document found for this envelope'));
+    }
+
+    const docIds = envelopeDocs.map((d) => d.id);
+    const signerFields = await db('fields')
+      .whereIn('document_id', docIds)
+      .andWhere({ signer_id });
+
+    // Normalize submitted values map by field ID
+    const submittedMap = new Map();
+    if (Array.isArray(submittedFields)) {
+      for (const sf of submittedFields) {
+        const fid = sf?.field_id || sf?.fieldId;
+        if (fid !== undefined && fid !== null) {
+          submittedMap.set(String(fid), sf.value);
+        }
+      }
+    }
+
+    // Validate all required fields for this signer are filled
+    for (const f of signerFields) {
+      if (!f.required) continue;
+      const val = submittedMap.get(String(f.id));
+      const isEmpty =
+        val === undefined ||
+        val === null ||
+        (typeof val === 'string' && val.trim() === '') ||
+        (f.type === 'checkbox' && val === false);
+      if (isEmpty) {
+        return next(new ApiError(400, `Please complete all required fields (${f.label || f.type})`));
+      }
+    }
+
+    const signerName = `${signer.first_name || ''} ${signer.last_name || ''}`.trim() || signer.email;
+    const complianceTimestamp = compliance_at ? new Date(compliance_at) : new Date();
+
+    // Persist field values, signer completion & event in transaction
+    await db.transaction(async (trx) => {
+      for (const f of signerFields) {
+        if (!submittedMap.has(String(f.id))) continue;
+        const val = submittedMap.get(String(f.id));
+        await trx('fields')
+          .where({ id: f.id })
+          .update({
+            value: val === null || val === undefined ? null : String(val),
+            signed_at: trx.fn.now(),
+            updated_at: trx.fn.now()
+          });
+      }
+
+      await trx('signers')
+        .where({ id: signer_id })
+        .update({
+          status: 'completed',
+          completed_at: trx.fn.now(),
+          signed_at: trx.fn.now(),
+          ip_address: req.ip,
+          user_agent: req.headers['user-agent'] || null,
+          compliance_given: Boolean(compliance_given),
+          compliance_timestamp: Number.isNaN(complianceTimestamp.getTime()) ? trx.fn.now() : complianceTimestamp.toISOString(),
+          compliance_ip: req.ip,
+          updated_at: trx.fn.now()
+        });
+
+      await trx('events').insert({
+        id: uuidv4(),
+        envelope_id,
+        user_id: null,
+        action: 'signer_signed',
+        metadata: JSON.stringify({
+          signer_id,
+          signer_name: signerName,
+          signer_email: signer.email,
+          field_count: signerFields.length
+        }),
+        ip_address: req.ip,
+        user_agent: req.headers['user-agent'] || null
+      });
+    });
+
+    // Clear Redis token (single-use once signed)
+    try {
+      await redisClient.del(`signing_token:${token}`);
+    } catch (_) {}
+
+    // Check remaining active signers
+    const allSigners = await db('signers')
+      .where({ envelope_id })
+      .orderBy('order', 'asc');
+    const remainingActive = allSigners.filter(
+      (s) => !['cc', 'viewer'].includes(s.role) && !['completed', 'signed'].includes(s.status)
+    );
+
+    const baseClientUrl = process.env.APP_URL || process.env.CLIENT_URL || 'https://sayina.co.za';
+
+    if (remainingActive.length > 0) {
+      await db('envelopes')
+        .where({ id: envelope_id })
+        .update({ status: 'in_progress', updated_at: db.fn.now() });
+
+      // Promote next pending active signer to 'current' if none is currently 'current'
+      const hasCurrent = remainingActive.some((s) => s.status === 'current');
+      if (!hasCurrent) {
+        const nextSigner = remainingActive.find((s) => s.status === 'pending');
+        if (nextSigner) {
+          await db('signers')
+            .where({ id: nextSigner.id })
+            .update({ status: 'current', updated_at: db.fn.now() });
+        }
+      }
+
+      // Notify CC recipients on first signature (best-effort)
+      const completedCount = allSigners.filter((s) => ['completed', 'signed'].includes(s.status)).length;
+      if (completedCount === 1) {
+        const ccRecipients = allSigners.filter((s) => s.role === 'cc' || s.role === 'viewer');
+        for (const cc of ccRecipients) {
+          const ccName = `${cc.first_name || ''} ${cc.last_name || ''}`.trim() || cc.email;
+          try {
+            await sendEmail(
+              cc.email,
+              `Copied on: "${envelope.name}"`,
+              `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
+                <div style="background:#1a1a1a;padding:18px;text-align:center;"><h2 style="color:#D4A832;margin:0;">Sayina Notification</h2></div>
+                <div style="padding:20px;border:1px solid #e5e7eb;border-top:none;">
+                  <p>Hi ${ccName},</p>
+                  <p><strong>${signerName}</strong> has signed "<strong>${envelope.name}</strong>". You will receive the final completed copy once all recipients have signed.</p>
+                </div>
+              </div>`
+            );
+          } catch (_) {}
+        }
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: 'Signature submitted successfully',
+        data: {
+          envelope_status: 'in_progress',
+          all_completed: false
+        }
+      });
+    }
+
+    // ── ALL ACTIVE SIGNERS COMPLETED: stamp PDF + generate Certificate ──────
+    const primaryDoc = envelopeDocs[0];
+    const allFields = await db('fields').where({ document_id: primaryDoc.id });
+    const allEvents = await db('events')
+      .where({ envelope_id })
+      .orderBy('created_at', 'asc');
+    const organization = await db('organizations').where({ id: envelope.org_id }).first();
+    const subscription = await db('subscriptions')
+      .join('plans', 'subscriptions.plan_id', 'plans.id')
+      .where('subscriptions.org_id', envelope.org_id)
+      .whereIn('subscriptions.status', ['active', 'promo'])
+      .orderByRaw("CASE WHEN subscriptions.status = 'promo' THEN 0 ELSE 1 END")
+      .orderBy('subscriptions.updated_at', 'desc')
+      .select('plans.remove_watermark')
+      .first();
+
+    const includeWatermark = !(subscription?.remove_watermark);
+    const completedAtIso = new Date().toISOString();
+    const completedEnvelopeMeta = { ...envelope, status: 'completed', completed_at: completedAtIso };
+
+    let signedPdfBuffer = null;
+    let signedHash = null;
+    let certPdfBuffer = null;
+    let signedStoredPath = null;
+    let certStoredPath = null;
+
+    try {
+      const originalPdfBuffer = await getFileBuffer(primaryDoc.file_path);
+
+      const stamped = await stampSignedDocument({
+        originalPdfBuffer,
+        fields: allFields,
+        signers: allSigners,
+        envelope: completedEnvelopeMeta,
+        organization,
+        includeWatermark
+      });
+      signedPdfBuffer = stamped.signedPdfBuffer;
+      signedHash = stamped.sha256Hash;
+
+      const signedKey = buildKey('signed', `${envelope.id}-${primaryDoc.id}-signed.pdf`);
+      const signedStored = await uploadBuffer(signedKey, signedPdfBuffer, 'application/pdf', {
+        envelope_id: envelope.id,
+        document_id: primaryDoc.id,
+        sha256: signedHash
+      });
+      signedStoredPath = signedStored.uri || signedStored.key;
+
+      const completionEvent = {
+        id: uuidv4(),
+        envelope_id,
+        user_id: null,
+        action: 'envelope_completed',
+        metadata: JSON.stringify({ signed_sha256_hash: signedHash }),
+        ip_address: req.ip,
+        user_agent: req.headers['user-agent'] || null,
+        created_at: completedAtIso
+      };
+
+      const certResult = await generateCertificateOfCompletion({
+        envelope: completedEnvelopeMeta,
+        organization,
+        documents: envelopeDocs,
+        signers: allSigners,
+        events: [...allEvents, completionEvent],
+        originalHash: primaryDoc.sha256_hash,
+        signedHash
+      });
+      certPdfBuffer = certResult.certificatePdfBuffer;
+
+      const certKey = buildKey('audit', `${envelope.id}-certificate.pdf`);
+      const certStored = await uploadBuffer(certKey, certPdfBuffer, 'application/pdf', {
+        envelope_id: envelope.id,
+        sha256: certResult.certificateSha256Hash
+      });
+      certStoredPath = certStored.uri || certStored.key;
+
+      await db('documents')
+        .where({ id: primaryDoc.id })
+        .update({
+          signed_file_path: signedStoredPath,
+          signed_sha256_hash: signedHash,
+          audit_file_path: certStoredPath,
+          updated_at: db.fn.now()
+        });
+    } catch (pdfErr) {
+      console.error('Error stamping signed PDF / certificate:', pdfErr.message);
+    }
+
+    await db('envelopes')
+      .where({ id: envelope_id })
+      .update({
+        status: 'completed',
+        completed_at: completedAtIso,
+        ...(signedStoredPath && { signed_document_path: signedStoredPath }),
+        ...(certStoredPath && { audit_trail_path: certStoredPath }),
+        ...(signedHash && { completed_sha256_hash: signedHash }),
+        updated_at: db.fn.now()
+      });
+
+    await db('events').insert({
+      id: uuidv4(),
+      envelope_id,
+      user_id: null,
+      action: 'envelope_completed',
+      metadata: JSON.stringify({
+        signed_sha256_hash: signedHash,
+        signer_count: allSigners.length
+      }),
+      ip_address: req.ip,
+      user_agent: req.headers['user-agent'] || null
+    });
+
+    // Best-effort completion emails with signed PDF + Certificate attached
+    try {
+      const creator = await db('users').where({ id: envelope.created_by }).select('email', 'first_name', 'last_name').first();
+      const recipients = new Map();
+      if (creator?.email) {
+        recipients.set(creator.email.toLowerCase(), `${creator.first_name || ''} ${creator.last_name || ''}`.trim() || creator.email);
+      }
+      for (const s of allSigners) {
+        if (s.email) {
+          recipients.set(s.email.toLowerCase(), `${s.first_name || ''} ${s.last_name || ''}`.trim() || s.email);
+        }
+      }
+
+      const attachments = [];
+      if (signedPdfBuffer) {
+        attachments.push({ filename: `Signed_${path.basename(primaryDoc.name || 'document.pdf')}`, content: signedPdfBuffer });
+      }
+      if (certPdfBuffer) {
+        attachments.push({ filename: `Certificate_${path.basename(envelope.name || 'envelope').replace(/[^a-zA-Z0-9._-]/g, '_')}.pdf`, content: certPdfBuffer });
+      }
+
+      for (const [email, name] of recipients.entries()) {
+        try {
+          await sendEmail(
+            email,
+            `Completed: "${envelope.name}"`,
+            `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
+              <div style="background:#1a1a1a;padding:20px;text-align:center;border-radius:8px 8px 0 0;">
+                <h2 style="color:#D4A832;margin:0;">Document Completed</h2>
+              </div>
+              <div style="padding:24px;border:1px solid #e5e7eb;border-top:none;">
+                <p>Hi ${name},</p>
+                <p>All parties have completed signing "<strong>${envelope.name}</strong>".</p>
+                <p>The signed document and Certificate of Completion are attached to this email.</p>
+                ${signedHash ? `<p style="font-size:12px;color:#6b7280;word-break:break-all;"><strong>SHA-256 Verification Hash:</strong> ${signedHash}</p>` : ''}
+                <p style="text-align:center;margin:20px 0;">
+                  <a href="${baseClientUrl}/envelopes/${envelope.id}" style="background:#D4A832;color:#fff;padding:10px 20px;text-decoration:none;border-radius:6px;font-weight:bold;display:inline-block;">View in Sayina</a>
+                </p>
+              </div>
+            </div>`,
+            attachments
+          );
+        } catch (emailErr) {
+          console.error(`Completion email failed for ${email}:`, emailErr.message);
+        }
+      }
+    } catch (notifyErr) {
+      console.error('Completion notification error:', notifyErr.message);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Document signed and completed!',
+      data: {
+        envelope_status: 'completed',
+        all_completed: true,
+        signed_sha256_hash: signedHash
+      }
     });
   } catch (error) {
     next(error);
@@ -1293,4 +1797,6 @@ module.exports = {
   getEnvelopeStatus,
   submitWizard,
   getEnvelopeForSigning,
+  streamSigningDocument,
+  signEnvelopeWithToken,
 };

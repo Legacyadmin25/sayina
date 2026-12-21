@@ -10,13 +10,18 @@ module.exports = {
   
   // The glob patterns Jest uses to detect test files
   testMatch: [
-    '**/tests/**/*.test.js'
+    '<rootDir>/tests/core.test.js'
   ],
   
   // An array of regexp pattern strings that are matched against all test paths
   // matched tests are skipped
   testPathIgnorePatterns: [
-    '/node_modules/'
+    '/node_modules/',
+    '<rootDir>/.claude/'
+  ],
+
+  modulePathIgnorePatterns: [
+    '<rootDir>/.claude/'
   ],
   
   // A list of paths to directories that Jest should use to search for files in

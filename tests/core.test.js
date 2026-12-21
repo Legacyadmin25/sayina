@@ -1,0 +1,238 @@
+/**
+ * Sayina Core v1 Launch Test Suite
+ *
+ * Verifies PDF signing & Certificate of Completion, PayFast signatures & amounts,
+ * S3/local storage service security, CSPRNG OTP generation, and Express API
+ * security posture (no public /uploads, active request validation, trust proxy).
+ */
+
+const request = require('supertest');
+const { PDFDocument } = require('pdf-lib');
+
+const app = require('../server/index');
+const { redisClient } = require('../server/config/redis');
+const { db } = require('../server/config/db');
+const {
+  stampSignedDocument,
+  generateCertificateOfCompletion,
+} = require('../server/services/pdfSigningService');
+const {
+  generateSignature,
+  validateSignature,
+  generateOneTimePaymentUrl,
+  generateSubscriptionUrl,
+} = require('../server/services/paymentService');
+const {
+  buildKey,
+  uploadBuffer,
+  getFileBuffer,
+  deleteFile,
+} = require('../server/services/storageService');
+const { generateOTP } = require('../server/services/otpService');
+
+afterAll(async () => {
+  try {
+    redisClient.disconnect();
+  } catch (_) {}
+  try {
+    await db.destroy();
+  } catch (_) {}
+});
+
+describe('PDF Signing & Certificate of Completion', () => {
+  test('stamps signature, text, date, checkbox, and watermark into valid PDF', async () => {
+    const src = await PDFDocument.create();
+    src.addPage([595, 842]);
+    src.addPage([595, 842]);
+    const originalPdfBuffer = Buffer.from(await src.save());
+
+    const pngDataUrl =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+    const envelope = {
+      id: 'env-jest-001',
+      name: 'Service Agreement — Cape Town',
+      status: 'completed',
+      created_at: new Date().toISOString(),
+      sent_at: new Date().toISOString(),
+      completed_at: new Date().toISOString(),
+    };
+    const organization = { name: 'LegacyBit Technologies' };
+    const signers = [
+      {
+        id: 'signer-1',
+        first_name: 'Naledi',
+        last_name: 'Khumalo',
+        email: 'naledi@example.co.za',
+        role: 'signer',
+        status: 'completed',
+        signed_at: new Date().toISOString(),
+        compliance_given: true,
+        compliance_timestamp: new Date().toISOString(),
+        compliance_ip: '197.85.10.2',
+        user_agent: 'JestTestAgent/1.0',
+      },
+    ];
+    const fields = [
+      { id: 'f1', signer_id: 'signer-1', type: 'signature', page: 1, x: 72, y: 620, width: 180, height: 50, value: pngDataUrl },
+      { id: 'f2', signer_id: 'signer-1', type: 'text', page: 1, x: 72, y: 540, width: 200, height: 24, value: 'Sandton' },
+      { id: 'f3', signer_id: 'signer-1', type: 'date', page: 2, x: 72, y: 700, width: 120, height: 24, value: '2026-12-21' },
+      { id: 'f4', signer_id: 'signer-1', type: 'checkbox', page: 2, x: 72, y: 650, width: 20, height: 20, value: 'true' },
+    ];
+
+    const { signedPdfBuffer, sha256Hash } = await stampSignedDocument({
+      originalPdfBuffer,
+      fields,
+      signers,
+      envelope,
+      organization,
+      includeWatermark: true,
+    });
+
+    expect(Buffer.isBuffer(signedPdfBuffer)).toBe(true);
+    expect(sha256Hash).toMatch(/^[a-f0-9]{64}$/);
+
+    const reloaded = await PDFDocument.load(signedPdfBuffer);
+    expect(reloaded.getPageCount()).toBe(2);
+    expect(reloaded.getKeywords()).toContain('ECT-Act-25-2002');
+    expect(reloaded.getKeywords()).toContain('Sayina');
+
+    const { certificatePdfBuffer, certificateSha256Hash } = await generateCertificateOfCompletion({
+      envelope,
+      organization,
+      documents: [{ id: 'doc-1', name: 'Service_Agreement.pdf', page_count: 2, file_size: originalPdfBuffer.length, sha256_hash: 'a'.repeat(64) }],
+      signers,
+      events: [
+        { action: 'envelope_created', created_at: new Date().toISOString(), ip_address: '10.0.0.1' },
+        { action: 'signer_signed', created_at: new Date().toISOString(), ip_address: '197.85.10.2' },
+        { action: 'envelope_completed', created_at: new Date().toISOString(), ip_address: '197.85.10.2' },
+      ],
+      originalHash: 'a'.repeat(64),
+      signedHash: sha256Hash,
+    });
+
+    expect(certificateSha256Hash).toMatch(/^[a-f0-9]{64}$/);
+    const certDoc = await PDFDocument.load(certificatePdfBuffer);
+    expect(certDoc.getPageCount()).toBeGreaterThanOrEqual(1);
+    expect(certDoc.getTitle()).toContain('Certificate of Completion');
+  });
+});
+
+describe('PayFast Signature & Checkout Security', () => {
+  test('preserves exact parameter insertion order and rejects tampered amounts', () => {
+    const ordered = {
+      merchant_id: '10000100',
+      merchant_key: '46f0cd694581a',
+      amount: '150.00',
+      item_name: 'Starter Plan - Test Org',
+      custom_str1: 'org-uuid',
+      custom_str2: 'subscription',
+      custom_str3: 'plan-uuid',
+    };
+    const sorted = {
+      amount: '150.00',
+      custom_str1: 'org-uuid',
+      custom_str2: 'subscription',
+      custom_str3: 'plan-uuid',
+      item_name: 'Starter Plan - Test Org',
+      merchant_id: '10000100',
+      merchant_key: '46f0cd694581a',
+    };
+
+    const sig = generateSignature(ordered);
+    const sigSorted = generateSignature(sorted);
+
+    expect(sig).not.toBe(sigSorted);
+    expect(validateSignature({ ...ordered, signature: sig })).toBe(true);
+    expect(validateSignature({ ...ordered, amount: '1.00', signature: sig })).toBe(false);
+  });
+
+  test('formats ZAR Rands to 2 decimals and rejects non-positive amounts', async () => {
+    const sub = await generateSubscriptionUrl({
+      amount: 150,
+      itemName: 'Starter Plan',
+      email: 'test@sayina.co.za',
+      firstName: 'Jay',
+      lastName: 'Test',
+      mPaymentId: 'tx-1',
+      customStr1: 'org-1',
+      customStr2: 'subscription',
+      customStr3: 'plan-1',
+    });
+    expect(sub.success).toBe(true);
+    expect(sub.paymentData.amount).toBe('150.00');
+    expect(sub.paymentData.recurring_amount).toBe('150.00');
+    expect(sub.paymentData.signature).toMatch(/^[a-f0-9]{32}$/);
+
+    const bad = await generateOneTimePaymentUrl({ amount: 0, itemName: 'Bad', email: 'test@sayina.co.za' });
+    expect(bad.success).toBe(false);
+  });
+});
+
+describe('Storage Service', () => {
+  test('sanitizes path traversal attempts in buildKey', () => {
+    const key = buildKey('documents', '../../etc/passwd');
+    expect(key).toBe('documents/passwd');
+    expect(key).not.toContain('..');
+  });
+
+  test('round-trips upload, read, and delete in test mode', async () => {
+    const key = buildKey('temp', `jest-storage-${Date.now()}.txt`);
+    const payload = Buffer.from('sayina-storage-test', 'utf8');
+    await uploadBuffer(key, payload, 'text/plain');
+    const fetched = await getFileBuffer(key);
+    expect(fetched.toString('utf8')).toBe('sayina-storage-test');
+    const removed = await deleteFile(key);
+    expect(removed).toBe(true);
+  });
+
+  test('refuses local disk storage in production without S3', async () => {
+    const prevEnv = process.env.NODE_ENV;
+    const prevAllow = process.env.ALLOW_LOCAL_STORAGE;
+    const prevBucket = process.env.S3_BUCKET;
+    try {
+      process.env.NODE_ENV = 'production';
+      process.env.ALLOW_LOCAL_STORAGE = 'false';
+      delete process.env.S3_BUCKET;
+      await expect(
+        uploadBuffer('documents/prod-check.pdf', Buffer.from('pdf'), 'application/pdf')
+      ).rejects.toThrow(/S3_BUCKET/);
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+      process.env.ALLOW_LOCAL_STORAGE = prevAllow;
+      if (prevBucket !== undefined) process.env.S3_BUCKET = prevBucket;
+    }
+  });
+});
+
+describe('OTP Generation', () => {
+  test('generates 6-digit numeric strings using crypto.randomInt', () => {
+    for (let i = 0; i < 50; i++) {
+      const otp = generateOTP(6);
+      expect(otp).toMatch(/^\d{6}$/);
+    }
+  });
+});
+
+describe('Express API Security Posture', () => {
+  test('GET /health returns 200 healthy', async () => {
+    const res = await request(app).get('/health');
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('healthy');
+  });
+
+  test('trust proxy is enabled for Railway IP accuracy', () => {
+    expect(app.get('trust proxy')).toBe(1);
+  });
+
+  test('public /uploads static exposure is disabled (404)', async () => {
+    const res = await request(app).get('/uploads/secret-contract.pdf');
+    expect(res.status).toBe(404);
+  });
+
+  test('validationErrorHandler rejects empty POST /api/v1/auth/verify-otp with 400', async () => {
+    const res = await request(app).post('/api/v1/auth/verify-otp').send({});
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+  });
+});

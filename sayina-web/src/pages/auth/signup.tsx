@@ -25,7 +25,9 @@ export default function Signup() {
     if (!form.email.trim()) e.email = 'Email is required';
     else if (!/\S+@\S+\.\S+/.test(form.email)) e.email = 'Enter a valid email address';
     if (!form.password) e.password = 'Password is required';
-    else if (form.password.length < 8) e.password = 'Password must be at least 8 characters';
+    else if (!/^(?=.*\d)(?=.*[a-z])(?=.*[A-Z])(?=.*[!@#$%^&*]).{8,}$/.test(form.password)) {
+      e.password = 'Use 8+ chars with uppercase, lowercase, number & special char (!@#$%^&*)';
+    }
     if (form.password !== form.confirmPassword) e.confirmPassword = 'Passwords do not match';
     if (!form.phone.trim()) e.phone = 'Phone number is required';
     else if (!/^\d{9,10}$/.test(form.phone.replace(/\s+/g, ''))) e.phone = 'Enter a valid SA number (e.g. 821234567)';

@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 
-const BACKEND = process.env.BACKEND_URL || 'https://sayina-production.up.railway.app';
+const BACKEND = process.env.BACKEND_URL || 'https://api.sayina.co.za';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -16,7 +16,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     last_name,
     email,
     password,
-    phone: phone ? `+27${phone.replace(/^0/, '')}` : undefined,
+    phone: phone
+      ? (String(phone).trim().startsWith('+')
+          ? String(phone).trim()
+          : `+27${String(phone).trim().replace(/^0/, '')}`)
+      : undefined,
     org_name: organization || `${first_name}'s Organisation`,
     marketing_consent: marketing_consent || false,
   };

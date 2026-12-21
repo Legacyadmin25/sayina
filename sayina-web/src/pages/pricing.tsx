@@ -4,35 +4,78 @@ import { Header } from '@/components/layout/Header';
 
 const tiers = [
   {
+    name: 'Free',
+    price: 'R0',
+    period: 'forever',
+    envelopes: '5 envelopes/mo · 5 SMS credits',
+    features: [
+      'Email & OTP signing',
+      'Certificate of Completion',
+      'Tamper-evident SHA-256 hash',
+      'Sayina watermark on signed PDFs',
+    ],
+    cta: 'Start Free',
+    href: '/auth/signup',
+    highlight: false,
+  },
+  {
     name: 'Starter',
-    price: 'R 150',
-    envelopes: '10 envelopes/mo',
-    features: ['OTP & email signing', 'Basic audit trail', 'Web UI access', 'Email support'],
+    price: 'R150',
+    period: 'per month',
+    envelopes: '20 envelopes/mo · 30 SMS credits',
+    features: [
+      'Everything in Free',
+      'No Sayina watermark',
+      'Automated reminders',
+      'Email support',
+    ],
     cta: 'Get Started',
+    href: '/auth/signup',
     highlight: false,
   },
   {
     name: 'Basic',
-    price: 'R 350',
-    envelopes: '50 envelopes/mo',
-    features: ['Everything in Starter', 'Document templates', 'Automated reminders', 'Mobile signing'],
+    price: 'R350',
+    period: 'per month',
+    envelopes: '50 envelopes/mo · 100 SMS credits',
+    features: [
+      'Everything in Starter',
+      'Custom branding',
+      'Document templates',
+      'Bulk sending',
+    ],
     cta: 'Get Started',
+    href: '/auth/signup',
     highlight: false,
   },
   {
     name: 'Professional',
-    price: 'R 750',
-    envelopes: 'Unlimited envelopes',
-    features: ['Everything in Basic', 'API & Webhooks', 'Custom branding', 'Bulk sending', 'Advanced analytics'],
+    price: 'R750',
+    period: 'per month',
+    envelopes: '200 envelopes/mo · 300 SMS credits',
+    features: [
+      'Everything in Basic',
+      'API access',
+      'Advanced reports & analytics',
+      'Priority support',
+    ],
     cta: 'Get Started',
+    href: '/auth/signup',
     highlight: true,
   },
   {
     name: 'Enterprise',
-    price: 'R 2,000',
-    envelopes: 'Unlimited envelopes',
-    features: ['Everything in Professional', 'SSO integration', 'SLA guarantee', 'Dedicated support', 'Custom integrations'],
-    cta: 'Contact Us',
+    price: 'Custom',
+    period: 'tailored to your team',
+    envelopes: 'High-volume custom limits',
+    features: [
+      'Everything in Professional',
+      'Custom SMS & envelope volumes',
+      'Dedicated onboarding & SLA',
+      'Direct account manager',
+    ],
+    cta: 'Contact Sales',
+    href: '/contact',
     highlight: false,
   },
 ];
@@ -42,7 +85,7 @@ export default function Pricing() {
     <>
       <Head>
         <title>Pricing - Sayina E-Signature</title>
-        <meta name="description" content="Simple, transparent pricing for South African businesses." />
+        <meta name="description" content="Simple, transparent ZAR pricing for South African businesses." />
       </Head>
 
       <Header activePage="pricing" />
@@ -50,45 +93,45 @@ export default function Pricing() {
       <main className="pt-24 pb-20">
         <section className="bg-gradient-to-b from-primary-50 to-white py-16">
           <div className="container mx-auto px-4 text-center">
-            <h1 className="text-4xl font-bold text-secondary-900 mb-4">Simple, Transparent Pricing</h1>
+            <h1 className="text-4xl font-bold text-secondary-900 mb-4">Simple, Transparent ZAR Pricing</h1>
             <p className="text-lg text-secondary-600 max-w-2xl mx-auto">
-              Per user pricing. No hidden fees. Cancel anytime. All plans include free SSL and audit trails.
+              Start free with 5 envelopes per month. No hidden fees. Cancel anytime. Built for South African businesses.
             </p>
           </div>
         </section>
 
         <section className="py-16">
           <div className="container mx-auto px-4">
-            <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="grid md:grid-cols-2 lg:grid-cols-5 gap-5">
               {tiers.map((tier) => (
                 <div
                   key={tier.name}
                   className={`rounded-xl p-6 border-2 flex flex-col ${
                     tier.highlight
-                      ? 'border-primary-500 bg-primary-50 shadow-lg'
+                      ? 'border-[#D4A832] bg-[#FEF8E2]/40 shadow-lg'
                       : 'border-secondary-200 bg-white'
                   }`}
                 >
                   {tier.highlight && (
-                    <div className="text-xs font-bold text-primary-500 uppercase tracking-wide mb-2">Most Popular</div>
+                    <div className="text-xs font-bold text-[#8A6D1B] uppercase tracking-wide mb-2">Most Popular</div>
                   )}
                   <h2 className="text-xl font-bold text-secondary-900 mb-1">{tier.name}</h2>
-                  <div className="text-3xl font-bold text-primary-500 mb-1">{tier.price}</div>
-                  <div className="text-sm text-secondary-500 mb-4">per user / month</div>
-                  <div className="text-sm font-medium text-secondary-700 mb-4">{tier.envelopes}</div>
+                  <div className="text-3xl font-bold text-[#D4A832] mb-1">{tier.price}</div>
+                  <div className="text-xs text-secondary-500 mb-4">{tier.period}</div>
+                  <div className="text-xs font-semibold text-secondary-700 mb-4">{tier.envelopes}</div>
                   <ul className="space-y-2 mb-6 flex-1">
                     {tier.features.map((f) => (
-                      <li key={f} className="flex items-start gap-2 text-sm text-secondary-600">
-                        <span className="text-green-500 mt-0.5">✓</span> {f}
+                      <li key={f} className="flex items-start gap-2 text-xs text-secondary-600">
+                        <span className="text-green-600 mt-0.5 font-bold">✓</span> {f}
                       </li>
                     ))}
                   </ul>
                   <Link
-                    href={tier.cta === 'Contact Us' ? '/contact' : '/auth/signup'}
-                    className={`text-center py-2 px-4 rounded-lg font-medium transition-colors ${
+                    href={tier.href}
+                    className={`text-center py-2.5 px-4 rounded-lg text-sm font-semibold transition-colors ${
                       tier.highlight
-                        ? 'bg-primary-500 text-white hover:bg-primary-600'
-                        : 'border border-primary-500 text-primary-500 hover:bg-primary-50'
+                        ? 'bg-[#D4A832] text-[#1a1a1a] hover:bg-[#c49a28]'
+                        : 'border border-[#D4A832] text-[#8A6D1B] hover:bg-[#FEF8E2]'
                     }`}
                   >
                     {tier.cta}
@@ -97,7 +140,7 @@ export default function Pricing() {
               ))}
             </div>
             <p className="text-center text-secondary-500 mt-8 text-sm">
-              All prices exclude VAT. Enterprise pricing is negotiable. Contact us for volume discounts.
+              All prices are in South African Rand (ZAR) and exclude VAT. Need more SMS OTP credits? Top up anytime from your account.
             </p>
           </div>
         </section>
@@ -105,7 +148,7 @@ export default function Pricing() {
 
       <footer className="bg-secondary-900 text-white py-8">
         <div className="container mx-auto px-4 text-center text-secondary-400 text-sm">
-          <p>© {new Date().getFullYear()} Sayina — A LegacyBit Technologies product. All rights reserved.</p>
+          <p>&copy; {new Date().getFullYear()} Sayina — A LegacyBit Technologies product. All rights reserved.</p>
         </div>
       </footer>
     </>

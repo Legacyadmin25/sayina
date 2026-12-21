@@ -2,8 +2,9 @@ import Head from 'next/head';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useState, useEffect, ReactNode } from 'react';
+import { useRouter } from 'next/router';
 
-export type ActivePage = 'dashboard' | 'envelopes' | 'templates' | 'contacts' | 'reports' | 'account' | 'billing' | 'promo-codes';
+export type ActivePage = 'dashboard' | 'envelopes' | 'bulk' | 'templates' | 'contacts' | 'reports' | 'account' | 'billing' | 'promo-codes';
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -12,14 +13,24 @@ interface DashboardLayoutProps {
 }
 
 export function DashboardLayout({ children, title = 'Dashboard', activePage }: DashboardLayoutProps) {
+  const router = useRouter();
   const [userName, setUserName] = useState('');
   const [userInitials, setUserInitials] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [greeting, setGreeting] = useState('Good morning');
   const [isAdmin, setIsAdmin] = useState(false);
-  const [envelopeCount] = useState(0); // Will come from API in future
+  const [envelopeCount] = useState(0);
+  const [planName, setPlanName] = useState('');
+  const [envelopesUsed, setEnvelopesUsed] = useState(0);
+  const [envelopesLimit, setEnvelopesLimit] = useState(0);
 
   useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (!token || token === 'undefined') {
+      router.replace('/auth/login');
+      return;
+    }
+
     const storedName = localStorage.getItem('sayina_user_name') || '';
     if (storedName) {
       setUserName(storedName);
@@ -33,12 +44,29 @@ export function DashboardLayout({ children, title = 'Dashboard', activePage }: D
     setIsAdmin(role === 'admin');
     const hour = new Date().getHours();
     setGreeting(hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening');
-  }, []);
+
+    const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1';
+    fetch(`${apiBase}/billing/subscription`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const sub = data?.data?.subscription;
+        if (sub) {
+          setPlanName(sub.plan_name || sub.planName || '');
+          setEnvelopesUsed(Number(sub.envelopes_used ?? 0));
+          setEnvelopesLimit(Number(sub.envelope_limit ?? 0));
+        }
+      })
+      .catch(() => {});
+  }, [router]);
 
   const firstName = userName ? userName.trim().split(' ')[0] : 'there';
 
   const handleSignOut = () => {
-    localStorage.clear();
+    ['token', 'refreshToken', 'sayina_user_name', 'sayina_user_email', 'sayina_user_role', 'sayina_pending_promo'].forEach((k) =>
+      localStorage.removeItem(k)
+    );
     window.location.href = '/auth/login';
   };
 
@@ -200,15 +228,26 @@ export function DashboardLayout({ children, title = 'Dashboard', activePage }: D
         )}
       </nav>
 
-      {/* Starter Plan + Sign Out */}
+      {/* Plan + Sign Out */}
       <div className="p-4 border-t border-white/10 space-y-3">
-        <div className="bg-white/10 rounded-lg px-3 py-2.5">
-          <p className="text-xs font-bold text-[#D4A832] uppercase tracking-wider">Starter Plan</p>
-          <p className="text-xs text-gray-400 mt-0.5">0/5 envelopes used</p>
-          <div className="mt-2 h-1.5 bg-white/20 rounded-full">
-            <div className="h-1.5 bg-[#D4A832] rounded-full" style={{ width: '0%' }} />
+        {planName && (
+          <div className="bg-white/10 rounded-lg px-3 py-2.5">
+            <p className="text-xs font-bold text-[#D4A832] uppercase tracking-wider">{planName} Plan</p>
+            {envelopesLimit > 0 && envelopesLimit < 999999 ? (
+              <>
+                <p className="text-xs text-gray-400 mt-0.5">{envelopesUsed}/{envelopesLimit} envelopes used</p>
+                <div className="mt-2 h-1.5 bg-white/20 rounded-full">
+                  <div
+                    className="h-1.5 bg-[#D4A832] rounded-full"
+                    style={{ width: `${Math.min(100, Math.round((envelopesUsed / envelopesLimit) * 100))}%` }}
+                  />
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-gray-400 mt-0.5">{envelopesUsed} envelopes sent</p>
+            )}
           </div>
-        </div>
+        )}
         <button
           onClick={handleSignOut}
           className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-gray-400 hover:bg-white/10 hover:text-white transition-colors text-sm font-medium"
@@ -250,6 +289,7 @@ export function DashboardLayout({ children, title = 'Dashboard', activePage }: D
           <header className="bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between sticky top-0 z-10">
             {/* Mobile menu button */}
             <button
+              aria-label="Open navigation menu"
               className="md:hidden p-2 rounded-lg text-gray-600 hover:bg-gray-50 mr-3"
               onClick={() => setMobileNavOpen(true)}
             >
@@ -277,7 +317,11 @@ export function DashboardLayout({ children, title = 'Dashboard', activePage }: D
               </Link>
 
               {/* Notification bell */}
-              <button className="relative p-2 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors">
+              <button
+                aria-label="Notifications"
+                onClick={() => router.push('/account')}
+                className="relative p-2 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors"
+              >
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
                   <path d="M10 2a6 6 0 00-6 6v3.586l-.707.707A1 1 0 004 14h12a1 1 0 00.707-1.707L16 11.586V8a6 6 0 00-6-6zM10 18a3 3 0 01-3-3h6a3 3 0 01-3 3z" />
                 </svg>

@@ -2,6 +2,8 @@ const { db } = require('../config/db');
 const { ApiError } = require('../middleware/errorMiddleware');
 const { processPaymentNotification, validateSignature } = require('../services/paymentService');
 
+const toUint32 = (a, b, c, d) => (((a << 24) | (b << 16) | (c << 8) | d) >>> 0);
+
 /**
  * @desc    Handle PayFast payment notifications (ITN)
  * @route   POST /api/v1/webhooks/payfast
@@ -9,19 +11,22 @@ const { processPaymentNotification, validateSignature } = require('../services/p
  */
 const handlePayfastWebhook = async (req, res, next) => {
   try {
-    // Validate PayFast source IP
-    const requestIP = req.ip.replace(/^::ffff:/, ''); // Normalize IPv4-mapped IPv6
-    const ipParts = requestIP.split('.').map(Number);
-    const ipNum = (ipParts[0] << 24) + (ipParts[1] << 16) + (ipParts[2] << 8) + ipParts[3];
-    // PayFast IP ranges: 197.97.145.144/28 and 41.74.179.192/27
-    const payfastRanges = [
-      { start: (197 << 24) + (97 << 16) + (145 << 8) + 144, end: (197 << 24) + (97 << 16) + (145 << 8) + 159 },
-      { start: (41 << 24) + (74 << 16) + (179 << 8) + 192, end: (41 << 24) + (74 << 16) + (179 << 8) + 223 }
-    ];
-    const isValidIP = payfastRanges.some(range => ipNum >= range.start && ipNum <= range.end);
-    if (!isValidIP) {
-      console.error(`PayFast webhook rejected: untrusted IP ${requestIP}`);
-      return res.status(403).send('Forbidden');
+    // Validate PayFast source IP in production (skip in sandbox testing)
+    if (process.env.PAYFAST_SANDBOX !== 'true') {
+      const requestIP = (req.ip || '').replace(/^::ffff:/, '');
+      const ipParts = requestIP.split('.').map(Number);
+      const isIPv4 = ipParts.length === 4 && ipParts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255);
+      const ipNum = isIPv4 ? toUint32(ipParts[0], ipParts[1], ipParts[2], ipParts[3]) : -1;
+      // PayFast IP ranges: 197.97.145.144/28 and 41.74.179.192/27
+      const payfastRanges = [
+        { start: toUint32(197, 97, 145, 144), end: toUint32(197, 97, 145, 159) },
+        { start: toUint32(41, 74, 179, 192), end: toUint32(41, 74, 179, 223) }
+      ];
+      const isValidIP = payfastRanges.some((range) => ipNum >= range.start && ipNum <= range.end);
+      if (!isValidIP) {
+        console.error(`PayFast webhook rejected: untrusted IP ${requestIP}`);
+        return res.status(403).send('Forbidden');
+      }
     }
 
     const data = req.body;
@@ -92,6 +97,13 @@ const handlePayfastWebhook = async (req, res, next) => {
  */
 const handleBulkSmsWebhook = async (req, res, next) => {
   try {
+    if (process.env.BULKSMS_WEBHOOK_SECRET) {
+      const provided = req.headers['x-webhook-secret'] || req.query.secret;
+      if (provided !== process.env.BULKSMS_WEBHOOK_SECRET) {
+        return res.status(403).send('Forbidden');
+      }
+    }
+
     const data = req.body;
 
     // Basic validation

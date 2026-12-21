@@ -1,0 +1,15 @@
+{
+  email admin@sayina.co.za
+}
+
+api.sayina.co.za {
+  encode zstd gzip
+
+  request_body {
+    max_size 55MB
+  }
+
+  reverse_proxy api:5000 {
+    header_up X-Real-IP {remote_host}
+  }
+}

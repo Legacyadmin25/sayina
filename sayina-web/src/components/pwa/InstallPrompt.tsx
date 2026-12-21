@@ -103,7 +103,7 @@ const InstallPrompt: React.FC<InstallPromptProps> = ({ className }) => {
       
       <div className="flex items-center">
         <div className="mr-4">
-          <img src="/logo.png" alt="Sayina Logo" className="w-12 h-12" />
+          <img src="/sayina-logo.png" alt="Sayina Logo" className="w-12 h-12 rounded-full" />
         </div>
         
         <div className="flex-1">

@@ -37,10 +37,10 @@ export default function Compliance() {
           <div className="container mx-auto px-4">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-6 max-w-4xl mx-auto">
               {[
-                { label: 'ECT Act 25/2002', sub: 'Electronic signatures', color: 'green' },
-                { label: 'POPIA Compliant', sub: 'Data privacy', color: 'blue' },
-                { label: 'Locally Hosted', sub: 'South African servers', color: 'gold' },
-                { label: 'Audit Trail', sub: 'Full tamper evidence', color: 'purple' },
+                { label: 'ECT Act 25/2002', sub: 'Standard e-signatures (s13)', color: 'green' },
+                { label: 'POPIA Aligned', sub: 'Data privacy & erasure', color: 'blue' },
+                { label: 'SA Document Storage', sub: 'AWS Cape Town (af-south-1)', color: 'gold' },
+                { label: 'Audit Trail', sub: 'SHA-256 tamper evidence', color: 'purple' },
               ].map((badge) => (
                 <div key={badge.label} className="flex flex-col items-center p-4 rounded-xl border border-secondary-100 text-center">
                   <div className={`w-10 h-10 rounded-full flex items-center justify-center mb-3 ${
@@ -69,17 +69,17 @@ export default function Compliance() {
                 <div className="text-primary-500 text-sm font-semibold uppercase tracking-wide mb-2">South African Law</div>
                 <h2 className="text-3xl font-bold text-secondary-900 mb-4">ECT Act 25 of 2002</h2>
                 <p className="text-secondary-600 mb-4">
-                  South Africa's Electronic Communications and Transactions Act (ECT Act 25 of 2002) provides the legal framework for e-signatures. Sayina supports both <strong>advanced electronic signatures (AES)</strong> and standard electronic signatures as defined by the Act.
+                  South Africa&apos;s Electronic Communications and Transactions Act (ECT Act 25 of 2002) provides the legal framework for electronic signatures. Sayina provides <strong>standard electronic signatures</strong> as defined under Sections 13(2) and 13(3) of the Act, supported by OTP identity verification, explicit signer consent, IP/timestamp audit trails, and tamper-evident SHA-256 Certificates of Completion.
                 </p>
                 <p className="text-secondary-600 mb-4">
-                  Under Section 13 of the ECT Act, an electronic signature has the same legal standing as a handwritten signature where both parties agree to use electronic means.
+                  Under Section 13 of the ECT Act, a standard electronic signature is legally binding for the vast majority of South African commercial and personal agreements where parties agree to transact electronically. (Sayina does not currently issue SAAA-accredited Advanced Electronic Signatures.)
                 </p>
                 <ul className="space-y-2">
                   {[
-                    'Full support for ordinary and advanced e-signatures',
-                    'Legally binding for contracts, agreements, and authorisations',
-                    'Compliant with Section 13 and 14 of the ECT Act',
-                    'Accepted by South African courts and regulators',
+                    'Legally valid standard electronic signatures under ECT Act s13(2)/(3)',
+                    'Suitable for NDAs, employment contracts, leases (<20 yrs), and SLAs',
+                    'Explicit electronic consent & IP/timestamp audit logging',
+                    'Pre- and post-signing SHA-256 document integrity hashes',
                   ].map((item) => (
                     <li key={item} className="flex items-start gap-2 text-secondary-600 text-sm">
                       <span className="text-green-500 mt-0.5">✓</span>
@@ -96,10 +96,11 @@ export default function Compliance() {
                   </p>
                   <ul className="space-y-2 text-sm text-secondary-600">
                     {[
-                      'Wills and testamentary documents',
+                      'Wills and testamentary documents (Wills Act)',
+                      'Agreements for the sale of immovable property (Alienation of Land Act)',
                       'Long-term lease agreements (over 20 years)',
                       'Bills of exchange (cheques, promissory notes)',
-                      'Powers of attorney',
+                      'Documents requiring an SAAA-accredited Advanced Electronic Signature (AES)',
                     ].map((item) => (
                       <li key={item} className="flex items-start gap-2">
                         <span className="text-red-400 mt-0.5">✗</span>
@@ -134,13 +135,13 @@ export default function Compliance() {
                   icon: 'M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z',
                 },
                 {
-                  title: 'Local Data Storage',
-                  desc: 'All data is hosted in South Africa or within POPIA-approved jurisdictions. No data leaves SA borders without consent.',
+                  title: 'SA Storage & POPIA s72 Safeguards',
+                  desc: 'Uploaded PDFs, signed contracts, and Certificates of Completion are stored encrypted (AES-256) in AWS Cape Town (af-south-1). Application hosting and transactional email operate on vetted global cloud providers (Vercel, Railway, Resend) under POPIA Section 72 safeguards.',
                   icon: 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01',
                 },
                 {
                   title: 'Right to Erasure',
-                  desc: 'Users may request deletion of their personal data at any time, in line with POPIA\'s data subject rights.',
+                  desc: 'Users can permanently delete their account and scrub personal information anytime from Account Settings → Delete My Account, while preserving envelope audit records required by law.',
                   icon: 'M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16',
                 },
               ].map((item) => (

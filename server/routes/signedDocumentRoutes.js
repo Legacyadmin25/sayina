@@ -28,6 +28,21 @@ router.get(
 );
 
 /**
+ * @route   GET /api/v1/signed-documents/:envelopeId/certificate
+ * @desc    Download tamper-evident Certificate of Completion PDF
+ * @access  Private (Organization members or signers)
+ */
+router.get(
+  '/:envelopeId/certificate',
+  protectOrSigner,
+  [
+    param('envelopeId').isUUID().withMessage('Invalid envelope ID format'),
+    validationErrorHandler
+  ],
+  signedDocumentController.downloadCertificateOfCompletion
+);
+
+/**
  * @route   GET /api/v1/signed-documents/:envelopeId/audit
  * @desc    Get envelope audit trail
  * @access  Private (Organization members or signers)

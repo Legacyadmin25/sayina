@@ -1,3 +1,5 @@
+const { validationResult } = require('express-validator');
+
 /**
  * Custom API Error class
  */
@@ -40,10 +42,16 @@ const errorHandler = (err, req, res, next) => {
   // Determine if this is a validation error
   const isValidationError = err.errors && Array.isArray(err.errors) && err.errors.length > 0;
 
+  // Hide internal 500 error details in production
+  const isProdServerError = statusCode >= 500 && process.env.NODE_ENV === 'production';
+  const clientMessage = isProdServerError
+    ? 'Internal Server Error'
+    : (err.message || 'Internal Server Error');
+
   // Format response
   res.status(statusCode).json({
     success: false,
-    message: err.message || 'Internal Server Error',
+    message: clientMessage,
     ...(isValidationError && { errors: err.errors }),
     ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
   });
@@ -60,6 +68,10 @@ const asyncHandler = (fn) => (req, res, next) => {
  * Validation error handler for express-validator
  */
 const validationErrorHandler = (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return next(new ApiError(400, 'Validation Error', errors.array()));
+  }
   const { validationErrors } = req;
   if (validationErrors && validationErrors.length > 0) {
     return next(new ApiError(400, 'Validation Error', validationErrors));

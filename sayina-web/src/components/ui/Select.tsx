@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState } from 'react';
 
 interface SelectProps {
   children?: React.ReactNode;
@@ -13,10 +13,11 @@ interface SelectItemProps {
 }
 
 const SelectContext = React.createContext<{
+  open: boolean;
   onValueChange?: (value: string) => void;
   selectedValue?: string;
-  setOpen: (open: boolean) => void;
-}>({ setOpen: () => {} });
+  setOpen: React.Dispatch<React.SetStateAction<boolean>>;
+}>({ open: false, setOpen: () => {} });
 
 export function Select({ children, onValueChange, defaultValue, value }: SelectProps) {
   const [open, setOpen] = useState(false);
@@ -28,8 +29,10 @@ export function Select({ children, onValueChange, defaultValue, value }: SelectP
     setOpen(false);
   };
 
+  const currentValue = value !== undefined ? value : selectedValue;
+
   return (
-    <SelectContext.Provider value={{ onValueChange: handleValueChange, selectedValue, setOpen }}>
+    <SelectContext.Provider value={{ open, onValueChange: handleValueChange, selectedValue: currentValue, setOpen }}>
       <div className="relative">{children}</div>
     </SelectContext.Provider>
   );
@@ -41,7 +44,7 @@ export function SelectTrigger({ children }: { children?: React.ReactNode }) {
     <button
       type="button"
       className="flex w-full items-center justify-between gap-2 rounded border px-3 py-2 text-sm bg-white"
-      onClick={() => setOpen(prev => !prev)}
+      onClick={() => setOpen((prev) => !prev)}
     >
       {children}
     </button>
@@ -54,6 +57,8 @@ export function SelectValue({ placeholder }: { placeholder?: string }) {
 }
 
 export function SelectContent({ children }: { children?: React.ReactNode }) {
+  const { open } = React.useContext(SelectContext);
+  if (!open) return null;
   return (
     <div className="absolute z-50 mt-1 w-full rounded-md border bg-white shadow-lg max-h-60 overflow-auto">
       {children}

@@ -20,10 +20,11 @@ const ACTIVE_SUBSCRIPTION_STATUSES = ['active', 'promo'];
  */
 const getPlans = async (req, res, next) => {
   try {
-    // Get subscription plans (excluding SMS top-up plans)
+    // Get subscription plans (including custom Enterprise plan, excluding one-time SMS bundles)
     const subscriptionPlans = await db('plans')
-      .where('billing_cycle', 'monthly')
+      .whereIn('billing_cycle', ['monthly', 'custom'])
       .where('is_active', true)
+      .orderBy('is_custom', 'asc')
       .orderBy('price', 'asc');
 
     // Get SMS top-up plans
@@ -88,29 +89,33 @@ const getSubscription = async (req, res, next) => {
       });
     }
 
-    // Get usage statistics
-    const billingStartDate = new Date(subscription.nextBillingDate ?? subscription.next_billing_date ?? Date.now());
-    billingStartDate.setMonth(billingStartDate.getMonth() - 1);
+    // Get usage statistics for current calendar/billing month
+    const billingStartDate = new Date();
+    billingStartDate.setDate(1);
+    billingStartDate.setHours(0, 0, 0, 0);
 
-    // Get envelope count for current billing period
     const envelopeCount = await db('envelopes')
       .where('org_id', orgId)
       .where('created_at', '>=', billingStartDate.toISOString())
       .count('id as count')
       .first();
 
-    // Get SMS usage for current billing period
     const smsUsage = await db('sms_logs')
       .where('org_id', orgId)
-      .where('created_at', '>=', billingStartDate)
+      .where('created_at', '>=', billingStartDate.toISOString())
       .sum('count as total')
       .first();
 
-    // Format response with usage data
+    const organization = await db('organizations')
+      .where('id', orgId)
+      .select('sms_credits')
+      .first();
+
     const subscriptionWithUsage = {
       ...subscription,
-      envelopes_used: parseInt(envelopeCount.count) || 0,
-      sms_used: parseInt(smsUsage.total) || 0
+      envelopes_used: parseInt(envelopeCount?.count || 0, 10) || 0,
+      sms_used: parseInt(smsUsage?.total || 0, 10) || 0,
+      sms_balance: Number(organization?.sms_credits || 0)
     };
 
     res.status(200).json({
@@ -149,6 +154,14 @@ const subscribeOrChange = async (req, res, next) => {
       return next(new ApiError(404, 'Plan not found or inactive'));
     }
 
+    if (plan.is_custom || plan.billing_cycle === 'custom') {
+      return next(new ApiError(400, 'Please contact sales for Enterprise pricing'));
+    }
+
+    if (Number(plan.price) <= 0) {
+      return next(new ApiError(400, 'Free plan does not require checkout'));
+    }
+
     // Check if organization has an active subscription
     const existingSubscription = await db('subscriptions')
       .where('org_id', orgId)
@@ -164,59 +177,56 @@ const subscribeOrChange = async (req, res, next) => {
       return next(new ApiError(404, 'Organization not found'));
     }
 
-    // Create a transaction ID for this subscription
     const transactionId = uuidv4();
+    const isChangingPlan = Boolean(existingSubscription && existingSubscription.plan_id !== planId);
+    const amountInRands = Number(plan.price) / 100; // Convert cents to ZAR Rands!
+    const baseClient = process.env.APP_URL || process.env.CLIENT_URL || 'https://sayina.co.za';
+    const baseApi = process.env.API_URL || 'https://api.sayina.co.za';
 
-    // If changing plans, we'll need to handle differently
-    const isChangingPlan = existingSubscription && existingSubscription.plan_id !== planId;
-
-    // Prepare subscription data for PayFast
+    // Prepare subscription data for PayFast (customStr1=orgId, customStr2=type, customStr3=planId)
     const subscriptionData = {
-      amount: plan.price,
+      amount: amountInRands,
       itemName: `${plan.name} Plan - ${organization.name}`,
-      itemDescription: plan.description,
+      itemDescription: plan.description || `Sayina ${plan.name} monthly subscription`,
       email: user.email,
       firstName: user.first_name,
       lastName: user.last_name,
-      billingDate: new Date().getDate(), // Bill on the same day each month
       frequency: 3, // Monthly
       cycles: 0, // Ongoing until cancelled
-      returnUrl: `${process.env.CLIENT_URL}/account/subscription?status=success`,
-      cancelUrl: `${process.env.CLIENT_URL}/account/subscription?status=cancelled`,
-      notifyUrl: `${process.env.API_URL}/api/v1/webhooks/payfast`,
-      customStr1: transactionId,
-      customStr2: orgId,
+      returnUrl: process.env.PAYFAST_RETURN_URL || `${baseClient}/account/subscription?status=success`,
+      cancelUrl: process.env.PAYFAST_CANCEL_URL || `${baseClient}/account/subscription?status=cancelled`,
+      notifyUrl: process.env.PAYFAST_NOTIFY_URL || `${baseApi}/api/v1/webhooks/payfast`,
+      mPaymentId: transactionId,
+      customStr1: orgId,
+      customStr2: 'subscription',
       customStr3: planId
     };
 
-    // Generate PayFast subscription URL
     const paymentResult = await generateSubscriptionUrl(subscriptionData);
 
     if (!paymentResult.success) {
       return next(new ApiError(500, 'Failed to generate payment URL', paymentResult.error));
     }
 
-    // Save transaction record
+    // Save pending transaction using canonical schema columns
     await db('transactions').insert({
       id: transactionId,
       org_id: orgId,
-      user_id: userId,
-      amount: plan.price,
-      currency: plan.currency,
-      description: `Subscription to ${plan.name} Plan`,
+      subscription_id: existingSubscription?.id || null,
+      payfast_payment_id: null,
+      type: 'subscription',
+      amount: Number(plan.price), // Stored in cents
+      currency: plan.currency || 'ZAR',
       status: 'pending',
-      gateway: 'payfast',
-      gateway_transaction_id: null, // Will be updated when PayFast callback is received
       metadata: JSON.stringify({
+        user_id: userId,
         plan_id: planId,
         plan_name: plan.name,
         is_subscription: true,
         is_plan_change: isChangingPlan
-      }),
-      created_at: new Date().toISOString()
+      })
     });
 
-    // Log the subscription request
     logger.info(`Subscription request initiated for organization ${orgId} to plan ${planId}`, {
       userId,
       orgId,
@@ -224,11 +234,11 @@ const subscribeOrChange = async (req, res, next) => {
       transactionId
     });
 
-    // Return the payment URL to redirect the user to PayFast
     res.status(200).json({
       success: true,
       data: {
         paymentUrl: paymentResult.paymentUrl,
+        paymentData: paymentResult.paymentData,
         transactionId
       }
     });
@@ -314,50 +324,44 @@ const getSmsCredits = async (req, res, next) => {
   try {
     const orgId = req.user.org_id;
 
-    // Get SMS credits balance from active subscription
+    const organization = await db('organizations')
+      .where('id', orgId)
+      .select('sms_credits')
+      .first();
+
     const subscription = await db('subscriptions')
       .join('plans', 'subscriptions.plan_id', 'plans.id')
       .where('subscriptions.org_id', orgId)
-      .whereIn('subscriptions.status', ['active', 'promo'])
+      .whereIn('subscriptions.status', ACTIVE_SUBSCRIPTION_STATUSES)
+      .orderByRaw("CASE WHEN subscriptions.status = 'promo' THEN 0 ELSE 1 END")
       .orderBy('subscriptions.updated_at', 'desc')
-      .select('plans.sms_credits')
+      .select('plans.sms_credits as plan_allowance')
       .first();
 
-    if (!subscription) {
-      return res.status(200).json({
-        success: true,
-        data: { sms_credits: 0 }
-      });
-    }
-
-    // Get additional SMS credits purchased
-    const additionalCredits = await db('sms_credits')
-      .where('org_id', orgId)
-      .where('status', 'active')
-      .sum('credits as total')
-      .first();
-
-    // Get SMS usage for current billing period
     const billingStartDate = new Date();
     billingStartDate.setDate(1);
     billingStartDate.setHours(0, 0, 0, 0);
 
     const smsUsage = await db('sms_logs')
       .where('org_id', orgId)
-      .where('created_at', '>=', billingStartDate)
+      .where('created_at', '>=', billingStartDate.toISOString())
       .sum('count as total')
       .first();
 
-    const usedCredits = parseInt(smsUsage.total) || 0;
-    const totalCredits = subscription.sms_credits + (parseInt(additionalCredits.total) || 0);
-    const remainingCredits = Math.max(0, totalCredits - usedCredits);
+    const balance = Number(organization?.sms_credits || 0);
+    const usedThisMonth = parseInt(smsUsage?.total || 0, 10) || 0;
+    const planAllowance = Number(subscription?.plan_allowance || 0);
 
     res.status(200).json({
       success: true,
       data: {
-        total_credits: totalCredits,
-        used_credits: usedCredits,
-        remaining_credits: remainingCredits
+        balance,
+        sms_credits: balance,
+        used_this_month: usedThisMonth,
+        plan_allowance: planAllowance,
+        total_credits: balance,
+        used_credits: usedThisMonth,
+        remaining_credits: balance
       }
     });
   } catch (error) {
@@ -366,9 +370,9 @@ const getSmsCredits = async (req, res, next) => {
 };
 
 /**
- * @desc    Top up SMS credits
- * @route   POST /api/v1/billing/sms-topup
- * @access  Private
+ * @desc    Top up SMS credits via PayFast
+ * @route   POST /api/v1/billing/sms-credits/topup
+ * @access  Private (Organization Admin only)
  */
 const topupSmsCredits = async (req, res, next) => {
   try {
@@ -377,90 +381,84 @@ const topupSmsCredits = async (req, res, next) => {
       return next(new ApiError(400, 'Validation error', errors.array()));
     }
 
-    const { credits } = req.body;
+    const { plan_id: planId } = req.body;
     const userId = req.user.id;
     const orgId = req.user.org_id;
     const user = req.user;
 
-    // Validate credits amount
-    if (credits < 10) {
-      return next(new ApiError(400, 'Minimum SMS topup is 10 credits'));
-    }
-
-    // Get SMS topup rate
     const smsPlan = await db('plans')
-      .where('billing_cycle', 'once')
-      .where('is_active', true)
-      .orderBy('created_at', 'desc')
+      .where({ id: planId, billing_cycle: 'once', is_active: true })
       .first();
 
     if (!smsPlan) {
-      return next(new ApiError(404, 'SMS plan not found'));
+      return next(new ApiError(404, 'SMS top-up bundle not found'));
     }
 
-    // Calculate cost based on credits and SMS rate
-    const amount = (credits * smsPlan.price) / smsPlan.sms_credits;
-
-    // Get organization details
-    const organization = await db('organizations')
-      .where('id', orgId)
-      .first();
-
+    const organization = await db('organizations').where('id', orgId).first();
     if (!organization) {
       return next(new ApiError(404, 'Organization not found'));
     }
 
-    // Create transaction ID for this purchase
     const transactionId = uuidv4();
+    const amountInRands = Number(smsPlan.price) / 100; // Convert cents to Rands!
+    const baseClient = process.env.APP_URL || process.env.CLIENT_URL || 'https://sayina.co.za';
+    const baseApi = process.env.API_URL || 'https://api.sayina.co.za';
 
-    // Prepare payment data for PayFast
     const paymentData = {
-      amount: amount.toFixed(2),
-      itemName: `${credits} SMS Credits - ${organization.name}`,
-      itemDescription: `Top up of ${credits} SMS credits for ${organization.name}`,
+      amount: amountInRands,
+      itemName: `${smsPlan.sms_credits} SMS Credits - ${organization.name}`,
+      itemDescription: smsPlan.description || `Top up of ${smsPlan.sms_credits} SMS OTP credits`,
       email: user.email,
       firstName: user.first_name,
       lastName: user.last_name,
-      returnUrl: `${process.env.CLIENT_URL}/account/sms-topup?status=success`,
-      cancelUrl: `${process.env.CLIENT_URL}/account/sms-topup?status=cancelled`,
-      notifyUrl: `${process.env.API_URL}/api/v1/webhooks/payfast`,
-      customStr1: transactionId,
-      customStr2: orgId,
-      customStr3: `sms-topup-${credits}`
+      returnUrl: `${baseClient}/account/sms-topup?status=success`,
+      cancelUrl: `${baseClient}/account/sms-topup?status=cancelled`,
+      notifyUrl: process.env.PAYFAST_NOTIFY_URL || `${baseApi}/api/v1/webhooks/payfast`,
+      mPaymentId: transactionId,
+      customStr1: orgId,
+      customStr2: 'sms_topup',
+      customStr3: smsPlan.id
     };
 
-    // Generate PayFast payment URL for one-time payment
     const paymentResult = await generateOneTimePaymentUrl(paymentData);
 
     if (!paymentResult.success) {
       return next(new ApiError(500, 'Failed to generate payment URL', paymentResult.error));
     }
 
-    // Save transaction record
     await db('transactions').insert({
       id: transactionId,
       org_id: orgId,
-      user_id: userId,
-      amount: parseFloat(amount.toFixed(2)),
-      currency: smsPlan.currency,
-      description: `SMS Credits Topup: ${credits} credits`,
+      payfast_payment_id: null,
+      type: 'sms_topup',
+      amount: Number(smsPlan.price), // Stored in cents
+      currency: smsPlan.currency || 'ZAR',
       status: 'pending',
-      gateway: 'payfast',
-      gateway_transaction_id: null, // Will be updated when PayFast callback is received
       metadata: JSON.stringify({
-        credits,
+        user_id: userId,
+        sms_plan_id: smsPlan.id,
+        sms_plan_name: smsPlan.name,
+        sms_credits: smsPlan.sms_credits,
         sms_topup: true
-      }),
-      created_at: new Date().toISOString()
+      })
     });
 
-    // Log the SMS topup request
     logger.info(`SMS topup request initiated for organization ${orgId}`, {
       userId,
       orgId,
-      credits,
-      amount: amount.toFixed(2),
+      planId: smsPlan.id,
+      credits: smsPlan.sms_credits,
+      amount: amountInRands.toFixed(2),
       transactionId
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        paymentUrl: paymentResult.paymentUrl,
+        paymentData: paymentResult.paymentData,
+        transactionId
+      }
     });
 
     // Return the payment URL to redirect the user to PayFast

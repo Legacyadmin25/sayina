@@ -2,7 +2,7 @@ const express = require('express');
 const { body, param } = require('express-validator');
 const { protect } = require('../middleware/authMiddleware');
 const { validationErrorHandler } = require('../middleware/errorMiddleware');
-const { authLimiter } = require('../middleware/rateLimitMiddleware');
+const { authLimiter, otpLimiter } = require('../middleware/rateLimitMiddleware');
 const authController = require('../controllers/authController');
 
 const router = express.Router();
@@ -99,6 +99,7 @@ router.post(
  */
 router.post(
   '/resend-otp',
+  otpLimiter,
   [
     body('email').isEmail().withMessage('Please provide a valid email'),
     validationErrorHandler
@@ -113,6 +114,7 @@ router.post(
  */
 router.post(
   '/verify-otp',
+  authLimiter,
   [
     body('email').isEmail().withMessage('Please provide a valid email'),
     body('otp').notEmpty().withMessage('OTP is required'),
@@ -143,10 +145,11 @@ router.post(
  */
 router.post(
   '/reset-password',
+  authLimiter,
   [
     body('email').isEmail().withMessage('Please provide a valid email'),
     body('otp').notEmpty().withMessage('OTP is required'),
-    body('reset_token').notEmpty().withMessage('Reset token is required'),
+    body('reset_token').optional().isString().withMessage('Invalid reset token'),
     body('password')
       .isLength({ min: 8 })
       .withMessage('Password must be at least 8 characters long')

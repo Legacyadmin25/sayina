@@ -2,21 +2,41 @@
 import { Signer, Field } from '@/lib/types/envelope';
 
 // Define interfaces for API responses
-interface EnvelopeSigningData {
+export interface EnvelopeSigningData {
   envelope: {
     id: string;
     name: string;
     fileUrl: string;
+    documentId?: string;
+    documentName?: string;
+    pageCount?: number;
     orgId: string;
   };
-  signer: Signer & { id: number };
-  fields: Field[];
+  signer: {
+    id: string;
+    name: string;
+    email: string;
+    phone?: string | null;
+    status: string;
+    compliance_given?: boolean;
+  };
+  fields: Array<Record<string, any>>;
   requiresOTP: boolean;
 }
 
-interface SignedField {
+export interface SignedField {
   fieldId: string;
   value: any;
+}
+
+export interface SignEnvelopeResponse {
+  success: boolean;
+  message: string;
+  data: {
+    envelope_status: string;
+    all_completed: boolean;
+    signed_sha256_hash?: string | null;
+  };
 }
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1';
@@ -150,53 +170,71 @@ export async function detectFields(file: File): Promise<Field[]> {
   });
 }
 
-// Get envelope data for signing
-export async function getEnvelopeForSigning(envelopeId: string): Promise<EnvelopeSigningData> {
-  return apiRequest<EnvelopeSigningData>(`/envelopes/${envelopeId}/signing`, {
+// Get envelope data for signing (token-based public endpoint)
+export async function getEnvelopeForSigning(token: string): Promise<EnvelopeSigningData> {
+  return apiRequest<EnvelopeSigningData>(`/envelopes/${encodeURIComponent(token)}/signing`, {
     method: 'GET',
   });
 }
 
-// Send OTP for verification
-export async function sendOTP(envelopeId: string, signerId: number): Promise<void> {
-  return apiRequest<void>(`/otp/send`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ envelopeId, signerId }),
-  });
-}
-
-// Verify OTP code
-export async function verifyOTP(envelopeId: string, signerId: number, otpCode: string): Promise<void> {
-  return apiRequest<void>(`/otp/verify`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ envelopeId, signerId, otpCode }),
-  });
-}
-
-// Submit signed envelope with compliance data
-export async function signEnvelope(
+// Send public signing OTP for verification
+export async function sendSigningOTP(
   envelopeId: string,
-  signerId: number,
-  fields: SignedField[],
-  complianceGiven: boolean = false,
-  complianceAt: string = ''
+  signerId: string | number,
+  method: 'sms' | 'email' = 'email'
 ): Promise<void> {
-  return apiRequest<void>(`/envelopes/${envelopeId}/sign`, {
+  return apiRequest<void>('/otp/signing/send', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      signerId,
-      fields,
-      complianceGiven,
-      complianceAt
+      envelope_id: envelopeId,
+      signer_id: String(signerId),
+      method,
+    }),
+  });
+}
+
+// Verify public signing OTP code
+export async function verifySigningOTP(
+  envelopeId: string,
+  signerId: string | number,
+  otpCode: string
+): Promise<void> {
+  return apiRequest<void>('/otp/signing/verify', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      envelope_id: envelopeId,
+      signer_id: String(signerId),
+      otp: otpCode,
+    }),
+  });
+}
+
+// Backwards-compatible aliases
+export const sendOTP = sendSigningOTP;
+export const verifyOTP = verifySigningOTP;
+
+// Submit signed fields using the external signer's token
+export async function signEnvelope(
+  token: string,
+  fields: SignedField[],
+  complianceGiven: boolean = true,
+  complianceAt: string = ''
+): Promise<SignEnvelopeResponse> {
+  return apiRequest<SignEnvelopeResponse>(`/envelopes/${encodeURIComponent(token)}/sign`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      fields: fields.map((f) => ({ field_id: f.fieldId, value: f.value })),
+      compliance_given: complianceGiven,
+      compliance_at: complianceAt || new Date().toISOString(),
     }),
   });
 }

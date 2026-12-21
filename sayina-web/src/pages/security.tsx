@@ -38,33 +38,33 @@ export default function Security() {
             <div className="grid md:grid-cols-3 gap-8">
               {[
                 {
-                  title: 'Encrypted Storage',
-                  desc: 'All documents are encrypted at rest using AES-256. Only authorised parties can access signed documents.',
+                  title: 'AES-256 Encrypted Storage (Cape Town)',
+                  desc: 'Uploaded PDFs, signed contracts, and Certificates of Completion are encrypted at rest with AES-256 in AWS S3 Cape Town (af-south-1) and served only through authenticated or token-verified endpoints.',
                   icon: 'M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z',
                 },
                 {
-                  title: 'TLS in Transit',
-                  desc: 'All data in transit is protected by TLS 1.3. Your documents never travel across the internet unencrypted.',
+                  title: 'TLS Encryption in Transit',
+                  desc: 'All traffic across web, mobile, and API connections is encrypted using HTTPS/TLS with HSTS security headers.',
                   icon: 'M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z',
                 },
                 {
                   title: 'OTP Identity Verification',
-                  desc: 'Every signer is verified with a one-time password via email or SMS before their signature is accepted.',
+                  desc: 'Signers can be verified with cryptographically generated one-time codes via email or South African SMS (+27 via BulkSMS), bound strictly to the signer record.',
                   icon: 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z',
                 },
                 {
-                  title: 'Document Hashing',
-                  desc: 'Every document is hashed before and after signing. Any tampering is immediately detectable and invalidates the signature.',
+                  title: 'SHA-256 Document Integrity',
+                  desc: 'Every document is hashed with SHA-256 upon upload and again after signing. Both hashes are printed on the downloadable Certificate of Completion.',
                   icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2',
                 },
                 {
-                  title: 'South African Hosting',
-                  desc: 'All data is hosted within South Africa or POPIA-approved jurisdictions. Your data never leaves without your consent.',
+                  title: 'South African Document Residency',
+                  desc: 'Documents are stored in AWS Cape Town (af-south-1). Application compute and email delivery run on vetted international cloud providers under POPIA s72 safeguards.',
                   icon: 'M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064',
                 },
                 {
                   title: 'Tamper-Evident Audit Trail',
-                  desc: 'Every action — viewed, signed, declined — is timestamped and cryptographically secured for legal admissibility.',
+                  desc: 'Timestamps, IP addresses, device metadata, and explicit ECT Act / POPIA consent are recorded for every envelope and included in the Certificate of Completion.',
                   icon: 'M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z',
                 },
               ].map((item) => (

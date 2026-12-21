@@ -1,135 +1,136 @@
 /**
  * Signed Document Controller
- * 
- * This controller handles operations related to signed documents, including
- * downloading signed PDFs with compliance verification and accessing audit trails.
+ *
+ * Serves completed signed PDFs, tamper-evident Certificates of Completion,
+ * and JSON audit trails backed by persistent S3 storage and pdfSigningService.
  */
 
 const path = require('path');
-const fs = require('fs');
 const { v4: uuidv4 } = require('uuid');
 const { db } = require('../config/db');
 const { ApiError } = require('../middleware/errorMiddleware');
-const logger = require('../config/winston');
-const { embedComplianceData } = require('../services/complianceService');
+const { buildKey, uploadBuffer, getFileBuffer } = require('../services/storageService');
+const { stampSignedDocument, generateCertificateOfCompletion } = require('../services/pdfSigningService');
+
+const safeFilename = (name, fallback = 'document.pdf') =>
+  path.basename(String(name || fallback)).replace(/[^a-zA-Z0-9._-]/g, '_');
+
+const parseMetadata = (raw) => {
+  if (!raw) return {};
+  if (typeof raw === 'object') return raw;
+  try {
+    return JSON.parse(raw);
+  } catch (_) {
+    return {};
+  }
+};
+
+const checkEnvelopeAccess = async (envelope, req) => {
+  const userId = req.user?.id;
+  const orgId = req.user?.org_id;
+  if (userId && orgId && orgId === envelope.org_id) {
+    return true;
+  }
+  if (req.user?.email) {
+    const signer = await db('signers')
+      .where({ envelope_id: envelope.id, email: req.user.email })
+      .first();
+    if (signer) return true;
+  }
+  if (req.signer && req.signer.envelope_id === envelope.id) {
+    return true;
+  }
+  return false;
+};
 
 /**
- * @desc    Download signed document with compliance verification
+ * @desc    Download signed document PDF
  * @route   GET /api/v1/signed-documents/:envelopeId/download
- * @access  Private
+ * @access  Private (Organization members or signers)
  */
 const downloadSignedDocument = async (req, res, next) => {
   try {
     const { envelopeId } = req.params;
     const userId = req.user?.id;
-    const orgId = req.user?.org_id;
 
-    // Get envelope with documents
-    const envelope = await db('envelopes')
-      .where('id', envelopeId)
-      .first();
-
+    const envelope = await db('envelopes').where('id', envelopeId).first();
     if (!envelope) {
       throw new ApiError(404, 'Envelope not found');
     }
 
-    // Check permissions - user must be either:
-    // 1. From the organization that owns the envelope, or
-    // 2. A signer of the envelope
-    let hasPermission = false;
-    
-    if (userId && orgId === envelope.org_id) {
-      // User is from the organization that owns the envelope
-      hasPermission = true;
-    } else {
-      // Check if user is a signer
-      const signer = await db('signers')
-        .where('envelope_id', envelopeId)
-        .where('email', req.user?.email)
-        .first();
-      
-      if (signer) {
-        hasPermission = true;
-      }
-    }
-
-    if (!hasPermission) {
+    if (!(await checkEnvelopeAccess(envelope, req))) {
       throw new ApiError(403, 'You do not have permission to access this document');
     }
 
-    // Check if envelope is completed
     if (envelope.status !== 'completed') {
       throw new ApiError(400, 'This envelope has not been fully signed yet');
     }
 
-    // Get all documents in the envelope
     const documents = await db('documents')
       .where('envelope_id', envelopeId)
-      .orderBy('created_at');
-
+      .orderBy('created_at', 'asc');
     if (documents.length === 0) {
       throw new ApiError(404, 'No documents found in this envelope');
     }
 
-    // Get compliance records for the envelope
-    const complianceRecords = await db('compliance_records')
-      .where('envelope_id', envelopeId)
-      .join('signers', 'compliance_records.signer_id', 'signers.id')
-      .select(
-        'compliance_records.*',
-        'signers.name as signer_name',
-        'signers.email as signer_email'
-      );
-
-    // If we're here, the envelope is completed and has documents
-    // For simplicity, we'll return the primary/first document with compliance data
     const primaryDocument = documents[0];
-    const documentPath = primaryDocument.file_path;
-    
-    // Check if file exists
-    if (!fs.existsSync(documentPath)) {
-      throw new ApiError(404, 'Document file not found');
+    const storedSignedPath = primaryDocument.signed_file_path || envelope.signed_document_path;
+
+    let pdfBuffer = null;
+    if (storedSignedPath) {
+      try {
+        pdfBuffer = await getFileBuffer(storedSignedPath);
+      } catch (_) {
+        pdfBuffer = null;
+      }
     }
 
-    // Prepare compliance data
-    const latestComplianceRecord = complianceRecords.length > 0 
-      ? complianceRecords[complianceRecords.length - 1] 
-      : null;
+    // Regenerate on-the-fly if missing (e.g. legacy completed envelope)
+    if (!pdfBuffer) {
+      const originalPdfBuffer = await getFileBuffer(primaryDocument.file_path);
+      const allFields = await db('fields').where({ document_id: primaryDocument.id });
+      const allSigners = await db('signers').where({ envelope_id: envelopeId }).orderBy('order', 'asc');
+      const organization = await db('organizations').where({ id: envelope.org_id }).first();
+      const subscription = await db('subscriptions')
+        .join('plans', 'subscriptions.plan_id', 'plans.id')
+        .where('subscriptions.org_id', envelope.org_id)
+        .whereIn('subscriptions.status', ['active', 'promo'])
+        .orderByRaw("CASE WHEN subscriptions.status = 'promo' THEN 0 ELSE 1 END")
+        .orderBy('subscriptions.updated_at', 'desc')
+        .select('plans.remove_watermark')
+        .first();
 
-    if (!latestComplianceRecord) {
-      throw new ApiError(404, 'Compliance record not found for this envelope');
+      const stamped = await stampSignedDocument({
+        originalPdfBuffer,
+        fields: allFields,
+        signers: allSigners,
+        envelope,
+        organization,
+        includeWatermark: !(subscription?.remove_watermark)
+      });
+      pdfBuffer = stamped.signedPdfBuffer;
+
+      try {
+        const key = buildKey('signed', `${envelope.id}-${primaryDocument.id}-signed.pdf`);
+        const stored = await uploadBuffer(key, pdfBuffer, 'application/pdf', {
+          envelope_id: envelope.id,
+          document_id: primaryDocument.id,
+          sha256: stamped.sha256Hash
+        });
+        const newPath = stored.uri || stored.key;
+        await db('documents').where({ id: primaryDocument.id }).update({
+          signed_file_path: newPath,
+          signed_sha256_hash: stamped.sha256Hash,
+          updated_at: db.fn.now()
+        });
+        await db('envelopes').where({ id: envelopeId }).update({
+          signed_document_path: newPath,
+          completed_sha256_hash: stamped.sha256Hash,
+          updated_at: db.fn.now()
+        });
+      } catch (_) {}
     }
 
-    const complianceData = {
-      documentName: primaryDocument.name,
-      signerName: latestComplianceRecord.signer_name,
-      timestamp: latestComplianceRecord.timestamp,
-      ipAddress: latestComplianceRecord.ip_address,
-      envelopeId: envelopeId
-    };
-
-    // Create temporary directory for signed document if it doesn't exist
-    const tempDir = path.join(__dirname, '../../uploads/signed');
-    if (!fs.existsSync(tempDir)) {
-      fs.mkdirSync(tempDir, { recursive: true });
-    }
-
-    // Generate output path for signed document
-    const outputFileName = `signed_${path.basename(documentPath)}`;
-    const outputPath = path.join(tempDir, outputFileName);
-
-    // Embed compliance data into document
-    await embedComplianceData(documentPath, complianceData, outputPath);
-
-    // Set appropriate headers
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="Signed_${primaryDocument.name}"`);
-
-    // Stream the file
-    const fileStream = fs.createReadStream(outputPath);
-    fileStream.pipe(res);
-
-    // Log event
     await db('events').insert({
       id: uuidv4(),
       envelope_id: envelopeId,
@@ -140,71 +141,133 @@ const downloadSignedDocument = async (req, res, next) => {
         document_name: primaryDocument.name
       }),
       ip_address: req.ip,
-      user_agent: req.headers['user-agent'],
-      created_at: new Date().toISOString()
+      user_agent: req.headers['user-agent'] || null
     });
 
-    // Clean up temporary file
-    fileStream.on('close', () => {
-      fs.unlink(outputPath, (err) => {
-        if (err) {
-          logger.error(`Failed to delete temporary signed document: ${err.message}`);
-        }
-      });
-    });
-
+    const downloadName = `Signed_${safeFilename(primaryDocument.name, 'document.pdf')}`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.send(pdfBuffer);
   } catch (error) {
     next(error);
   }
 };
 
 /**
- * @desc    Get envelope audit trail
- * @route   GET /api/v1/signed-documents/:envelopeId/audit
- * @access  Private
+ * @desc    Download Certificate of Completion PDF
+ * @route   GET /api/v1/signed-documents/:envelopeId/certificate
+ * @access  Private (Organization members or signers)
  */
-const getEnvelopeAuditTrail = async (req, res, next) => {
+const downloadCertificateOfCompletion = async (req, res, next) => {
   try {
     const { envelopeId } = req.params;
     const userId = req.user?.id;
-    const orgId = req.user?.org_id;
 
-    // Get envelope
-    const envelope = await db('envelopes')
-      .where('id', envelopeId)
-      .first();
-
+    const envelope = await db('envelopes').where('id', envelopeId).first();
     if (!envelope) {
       throw new ApiError(404, 'Envelope not found');
     }
 
-    // Check permissions - user must be either:
-    // 1. From the organization that owns the envelope, or
-    // 2. A signer of the envelope
-    let hasPermission = false;
-    
-    if (userId && orgId === envelope.org_id) {
-      // User is from the organization that owns the envelope
-      hasPermission = true;
-    } else {
-      // Check if user is a signer
-      const signer = await db('signers')
-        .where('envelope_id', envelopeId)
-        .where('email', req.user?.email)
-        .first();
-      
-      if (signer) {
-        hasPermission = true;
+    if (!(await checkEnvelopeAccess(envelope, req))) {
+      throw new ApiError(403, 'You do not have permission to access this certificate');
+    }
+
+    if (envelope.status !== 'completed') {
+      throw new ApiError(400, 'Certificate of Completion is only available for completed envelopes');
+    }
+
+    const documents = await db('documents')
+      .where('envelope_id', envelopeId)
+      .orderBy('created_at', 'asc');
+    const primaryDocument = documents[0] || {};
+    const storedCertPath = envelope.audit_trail_path || primaryDocument.audit_file_path;
+
+    let certBuffer = null;
+    if (storedCertPath) {
+      try {
+        certBuffer = await getFileBuffer(storedCertPath);
+      } catch (_) {
+        certBuffer = null;
       }
     }
 
-    if (!hasPermission) {
+    if (!certBuffer) {
+      const organization = await db('organizations').where({ id: envelope.org_id }).first();
+      const signers = await db('signers').where({ envelope_id: envelopeId }).orderBy('order', 'asc');
+      const events = await db('events').where({ envelope_id: envelopeId }).orderBy('created_at', 'asc');
+
+      const generated = await generateCertificateOfCompletion({
+        envelope,
+        organization,
+        documents,
+        signers,
+        events,
+        originalHash: primaryDocument.sha256_hash,
+        signedHash: primaryDocument.signed_sha256_hash || envelope.completed_sha256_hash
+      });
+      certBuffer = generated.certificatePdfBuffer;
+
+      try {
+        const key = buildKey('audit', `${envelope.id}-certificate.pdf`);
+        const stored = await uploadBuffer(key, certBuffer, 'application/pdf', {
+          envelope_id: envelope.id,
+          sha256: generated.certificateSha256Hash
+        });
+        const newPath = stored.uri || stored.key;
+        await db('envelopes').where({ id: envelopeId }).update({
+          audit_trail_path: newPath,
+          updated_at: db.fn.now()
+        });
+        if (primaryDocument.id) {
+          await db('documents').where({ id: primaryDocument.id }).update({
+            audit_file_path: newPath,
+            updated_at: db.fn.now()
+          });
+        }
+      } catch (_) {}
+    }
+
+    await db('events').insert({
+      id: uuidv4(),
+      envelope_id: envelopeId,
+      user_id: userId || null,
+      action: 'certificate_downloaded',
+      metadata: JSON.stringify({ envelope_name: envelope.name }),
+      ip_address: req.ip,
+      user_agent: req.headers['user-agent'] || null
+    });
+
+    const downloadName = `Certificate_${safeFilename(envelope.name, 'envelope')}.pdf`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.send(certBuffer);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Get envelope audit trail (JSON)
+ * @route   GET /api/v1/signed-documents/:envelopeId/audit
+ * @access  Private (Organization members or signers)
+ */
+const getEnvelopeAuditTrail = async (req, res, next) => {
+  try {
+    const { envelopeId } = req.params;
+
+    const envelope = await db('envelopes').where('id', envelopeId).first();
+    if (!envelope) {
+      throw new ApiError(404, 'Envelope not found');
+    }
+
+    if (!(await checkEnvelopeAccess(envelope, req))) {
       throw new ApiError(403, 'You do not have permission to access this audit trail');
     }
 
-    // Get envelope details
     const envelopeDetails = await db('envelopes')
-      .where('id', envelopeId)
+      .where('envelopes.id', envelopeId)
       .join('users', 'envelopes.created_by', 'users.id')
       .join('organizations', 'envelopes.org_id', 'organizations.id')
       .select(
@@ -216,17 +279,29 @@ const getEnvelopeAuditTrail = async (req, res, next) => {
       )
       .first();
 
-    // Get documents in the envelope
     const documents = await db('documents')
       .where('envelope_id', envelopeId)
-      .select('id', 'name', 'created_at');
+      .select('id', 'name', 'sha256_hash', 'signed_sha256_hash', 'page_count', 'created_at');
 
-    // Get signers of the envelope
     const signers = await db('signers')
       .where('envelope_id', envelopeId)
-      .select('id', 'name', 'email', 'status', 'signed_at', 'access_code', 'order');
+      .select(
+        'id',
+        'first_name',
+        'last_name',
+        'email',
+        'role',
+        'status',
+        'signed_at',
+        'completed_at',
+        'compliance_given',
+        'compliance_timestamp',
+        'compliance_ip',
+        'ip_address',
+        'order'
+      )
+      .orderBy('order', 'asc');
 
-    // Get all events for the envelope
     const events = await db('events')
       .where('envelope_id', envelopeId)
       .leftJoin('users', 'events.user_id', 'users.id')
@@ -238,48 +313,35 @@ const getEnvelopeAuditTrail = async (req, res, next) => {
       )
       .orderBy('events.created_at', 'desc');
 
-    // Get compliance records
-    const complianceRecords = await db('compliance_records')
-      .where('envelope_id', envelopeId)
-      .join('signers', 'compliance_records.signer_id', 'signers.id')
-      .select(
-        'compliance_records.*',
-        'signers.name as signer_name',
-        'signers.email as signer_email'
-      );
+    const formattedEvents = events.map((event) => ({
+      id: event.id,
+      action: event.action,
+      timestamp: event.created_at,
+      user: event.user_id
+        ? {
+            id: event.user_id,
+            email: event.user_email,
+            name: `${event.user_first_name || ''} ${event.user_last_name || ''}`.trim()
+          }
+        : null,
+      ip_address: event.ip_address,
+      user_agent: event.user_agent,
+      metadata: parseMetadata(event.metadata)
+    }));
 
-    // Format events with user information
-    const formattedEvents = events.map(event => {
-      const metadata = event.metadata ? JSON.parse(event.metadata) : {};
-      return {
-        id: event.id,
-        action: event.action,
-        timestamp: event.created_at,
-        user: event.user_id ? {
-          id: event.user_id,
-          email: event.user_email,
-          name: `${event.user_first_name || ''} ${event.user_last_name || ''}`.trim()
-        } : null,
-        ip_address: event.ip_address,
-        user_agent: event.user_agent,
-        metadata
-      };
-    });
-
-    // Format compliance records
-    const formattedComplianceRecords = complianceRecords.map(record => {
-      return {
-        id: record.id,
+    const formattedComplianceRecords = signers
+      .filter((s) => s.compliance_given)
+      .map((s) => ({
+        id: s.id,
         signer: {
-          id: record.signer_id,
-          name: record.signer_name,
-          email: record.signer_email
+          id: s.id,
+          name: `${s.first_name || ''} ${s.last_name || ''}`.trim() || s.email,
+          email: s.email
         },
-        timestamp: record.timestamp,
-        ip_address: record.ip_address,
-        consent_text: record.consent_text
-      };
-    });
+        timestamp: s.compliance_timestamp || s.signed_at || s.completed_at,
+        ip_address: s.compliance_ip || s.ip_address,
+        consent_text: 'ECT Act 25 of 2002 & POPIA electronic signature consent'
+      }));
 
     res.status(200).json({
       success: true,
@@ -288,6 +350,7 @@ const getEnvelopeAuditTrail = async (req, res, next) => {
           id: envelopeDetails.id,
           name: envelopeDetails.name,
           status: envelopeDetails.status,
+          completed_sha256_hash: envelopeDetails.completed_sha256_hash,
           created_at: envelopeDetails.created_at,
           completed_at: envelopeDetails.completed_at,
           creator: {
@@ -300,7 +363,10 @@ const getEnvelopeAuditTrail = async (req, res, next) => {
           }
         },
         documents,
-        signers,
+        signers: signers.map((s) => ({
+          ...s,
+          name: `${s.first_name || ''} ${s.last_name || ''}`.trim() || s.email
+        })),
         events: formattedEvents,
         compliance_records: formattedComplianceRecords
       }
@@ -312,5 +378,6 @@ const getEnvelopeAuditTrail = async (req, res, next) => {
 
 module.exports = {
   downloadSignedDocument,
+  downloadCertificateOfCompletion,
   getEnvelopeAuditTrail
 };

@@ -26,13 +26,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 interface PDFViewerProps {
   file?: File | null;
   url?: string;
-  mode: 'builder' | 'signer';
+  mode: 'builder' | 'signer' | 'preview';
   fields: Field[];
   onFieldChange?: (fields: Field[]) => void;
   onSignSubmit?: (data: SignatureData[]) => void;
   watermark?: string;
-  signerId?: number;
+  signerId?: number | string;
   documentId?: string;
+  isSubmitting?: boolean;
 }
 
 export default function PDFViewer({
@@ -44,18 +45,26 @@ export default function PDFViewer({
   onSignSubmit,
   watermark,
   signerId = 0,
-  documentId
+  documentId,
+  isSubmitting = false
 }: PDFViewerProps) {
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [scale, setScale] = useState(1.0);
   const [activeTool, setActiveTool] = useState<import('@/lib/types/envelope').FieldType>('signature');
   const [isPlacing, setIsPlacing] = useState(false);
-  const [activeSignerId, setActiveSignerId] = useState(signerId);
+  const [activeSignerId, setActiveSignerId] = useState<number>(typeof signerId === 'number' ? signerId : 0);
   const [isTranslating, setIsTranslating] = useState(false);
   const [translatedUrl, setTranslatedUrl] = useState<string | null>(null);
   const [showTranslated, setShowTranslated] = useState(false);
   const [translateProgress, setTranslateProgress] = useState(0);
+
+  // Keep activeSignerId synced whenever parent changes signerId prop
+  useEffect(() => {
+    if (typeof signerId === 'number') {
+      setActiveSignerId(signerId);
+    }
+  }, [signerId]);
   
   const { t, getAvailableLanguages, currentLanguage } = useTranslation();
   
@@ -101,16 +110,10 @@ export default function PDFViewer({
     }
   };
   
-  // Handle signature submission with error handling
+  // Handle signature submission (parent handles async request & success/error toasts)
   const handleSignSubmit = (data: SignatureData[]) => {
-    try {
-      if (onSignSubmit) {
-        onSignSubmit(data);
-        toast.success('Signatures submitted successfully');
-      }
-    } catch (error) {
-      toast.error('Failed to submit signatures');
-      console.error('Error submitting signatures:', error);
+    if (onSignSubmit) {
+      onSignSubmit(data);
     }
   };
 
@@ -230,7 +233,7 @@ export default function PDFViewer({
             <Popover>
               <PopoverTrigger asChild>
                 <Button
-                  variant="primary"
+                  variant="default"
                   size="sm"
                   disabled={isTranslating}
                   className="ml-2"
@@ -330,7 +333,7 @@ export default function PDFViewer({
             watermark={watermark}
           />
 
-          {/* Overlay: field placer (builder) or field interactor (signer) */}
+          {/* Overlay: field placer (builder), read-only preview, or field interactor (signer) */}
           {mode === 'builder' ? (
             <FieldPlacer
               currentPage={currentPage}
@@ -342,6 +345,27 @@ export default function PDFViewer({
               fields={fields}
               onChange={handleFieldChange}
             />
+          ) : mode === 'preview' ? (
+            <div className="absolute inset-0 z-10 pointer-events-none">
+              {fields
+                .filter((f) => f.page === currentPage)
+                .map((field) => (
+                  <div
+                    key={field.id}
+                    className="absolute border-2 border-dashed border-[#D4A832] bg-[#D4A832]/15 rounded flex items-center justify-center"
+                    style={{
+                      left: field.x * scale,
+                      top: field.y * scale,
+                      width: field.width * scale,
+                      height: field.height * scale,
+                    }}
+                  >
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-[#8A6D1B]">
+                      {field.label || field.type}
+                    </span>
+                  </div>
+                ))}
+            </div>
           ) : (
             <FieldInteractor
               currentPage={currentPage}
@@ -349,6 +373,7 @@ export default function PDFViewer({
               fields={fields}
               signerId={signerId}
               onSubmit={handleSignSubmit}
+              isSubmitting={isSubmitting}
             />
           )}
         </div>

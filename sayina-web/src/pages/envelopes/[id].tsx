@@ -1,10 +1,37 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
+import { toast } from 'react-hot-toast';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { apiRequest } from '@/lib/api/api';
+
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1';
+
+async function downloadWithAuth(endpoint: string, fallbackFilename: string) {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    let msg = `Download failed (${response.status})`;
+    try {
+      const errData = await response.json();
+      if (errData.message) msg = errData.message;
+    } catch (_) {}
+    throw new Error(msg);
+  }
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = fallbackFilename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+}
 
 interface Signer {
   id: string;
@@ -117,6 +144,8 @@ export default function EnvelopeDetailPage() {
   const [error, setError] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [remindingSignerId, setRemindingSignerId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!id) return;
@@ -149,6 +178,30 @@ export default function EnvelopeDetailPage() {
       setError(e.message || 'Failed to cancel envelope');
     } finally {
       setCancelling(false);
+    }
+  };
+
+  const handleDownload = async (key: string, endpoint: string, filename: string) => {
+    setDownloadingKey(key);
+    try {
+      await downloadWithAuth(endpoint, filename);
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to download file');
+    } finally {
+      setDownloadingKey(null);
+    }
+  };
+
+  const handleSendReminder = async (signerId: string, signerName: string) => {
+    setRemindingSignerId(signerId);
+    try {
+      await apiRequest(`/signers/${signerId}/remind`, { method: 'POST' });
+      toast.success(`Reminder sent to ${signerName}`);
+      await fetchEnvelope();
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to send reminder');
+    } finally {
+      setRemindingSignerId(null);
     }
   };
 
@@ -213,7 +266,37 @@ export default function EnvelopeDetailPage() {
                 <p className="mt-2 text-sm text-secondary-600">{envelope.message}</p>
               )}
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              {envelope.status === 'completed' && (
+                <>
+                  <Button
+                    onClick={() =>
+                      handleDownload(
+                        'signed-pdf',
+                        `/signed-documents/${envelope.id}/download`,
+                        `Signed_${envelope.name}.pdf`
+                      )
+                    }
+                    disabled={downloadingKey === 'signed-pdf'}
+                    className="bg-[#D4A832] hover:bg-[#c49a28] text-[#1a1a1a] font-semibold"
+                  >
+                    {downloadingKey === 'signed-pdf' ? 'Downloading...' : 'Download Signed PDF'}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      handleDownload(
+                        'certificate',
+                        `/signed-documents/${envelope.id}/certificate`,
+                        `Certificate_${envelope.name}.pdf`
+                      )
+                    }
+                    disabled={downloadingKey === 'certificate'}
+                  >
+                    {downloadingKey === 'certificate' ? 'Downloading...' : 'Certificate of Completion'}
+                  </Button>
+                </>
+              )}
               {canCancel && (
                 <Button
                   variant="outline"
@@ -275,6 +358,20 @@ export default function EnvelopeDetailPage() {
                           </p>
                         </div>
                       </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          handleDownload(
+                            `doc-${doc.id}`,
+                            `/documents/${doc.id}/download`,
+                            doc.name || 'document.pdf'
+                          )
+                        }
+                        disabled={downloadingKey === `doc-${doc.id}`}
+                      >
+                        {downloadingKey === `doc-${doc.id}` ? 'Downloading...' : 'Download PDF'}
+                      </Button>
                     </div>
                   ))}
                 </div>
@@ -302,13 +399,32 @@ export default function EnvelopeDetailPage() {
                       </div>
                       <p className="text-xs text-secondary-400">{signer.email}</p>
                     </div>
-                    <div className="text-right">
-                      <p className={`text-sm font-medium capitalize ${SIGNER_STATUS_COLORS[signer.status] || 'text-secondary-500'}`}>
-                        {signer.status === 'signed' || signer.status === 'completed' ? 'Signed' : signer.status}
-                      </p>
-                      {signer.completed_at && (
-                        <p className="text-xs text-secondary-400">{formatDate(signer.completed_at)}</p>
-                      )}
+                    <div className="flex items-center gap-3">
+                      {canCancel &&
+                        ['pending', 'current'].includes(signer.status) &&
+                        !['cc', 'viewer'].includes(signer.role) && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              handleSendReminder(
+                                signer.id,
+                                `${signer.first_name || ''} ${signer.last_name || ''}`.trim() || signer.email
+                              )
+                            }
+                            disabled={remindingSignerId === signer.id}
+                          >
+                            {remindingSignerId === signer.id ? 'Sending...' : 'Send Reminder'}
+                          </Button>
+                        )}
+                      <div className="text-right">
+                        <p className={`text-sm font-medium capitalize ${SIGNER_STATUS_COLORS[signer.status] || 'text-secondary-500'}`}>
+                          {signer.status === 'signed' || signer.status === 'completed' ? 'Signed' : signer.status}
+                        </p>
+                        {signer.completed_at && (
+                          <p className="text-xs text-secondary-400">{formatDate(signer.completed_at)}</p>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))}

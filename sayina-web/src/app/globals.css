@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
-@source "../../pages";
-@source "../../components";
+@source "../pages";
+@source "../components";
 
 @theme {
   /* Primary - Sayina Gold */

@@ -15,7 +15,7 @@ const generateOTP = (length = 6) => {
   let otp = '';
   
   for (let i = 0; i < length; i++) {
-    otp += digits[Math.floor(Math.random() * 10)];
+    otp += digits[crypto.randomInt(0, 10)];
   }
   
   return otp;
@@ -41,20 +41,17 @@ const sendSMSOTP = async (phone, otp) => {
     const apiKey = process.env.BULKSMS_API_KEY;
     const auth = Buffer.from(`${username}:${apiKey}`).toString('base64');
 
-    // Prepare message
+    // Prepare message (BulkSMS v1 schema)
     const message = {
-      messages: [
-        {
-          source: process.env.BULKSMS_FROM || 'Sayina',
-          destination: formattedPhone,
-          body: `Your Sayina verification code is ${otp}. Valid for ${process.env.OTP_EXPIRY_MINUTES || 10} minutes.`
-        }
-      ]
+      to: formattedPhone,
+      body: `Your Sayina verification code is ${otp}. Valid for ${process.env.OTP_EXPIRY_MINUTES || 10} minutes.`,
+      from: process.env.BULKSMS_FROM || 'Sayina'
     };
 
     // Send SMS
+    const bulkSmsUrl = process.env.BULKSMS_API_URL || 'https://api.bulksms.com/v1';
     const response = await axios.post(
-      `${process.env.BULKSMS_API_URL}/messages`,
+      `${bulkSmsUrl}/messages`,
       message,
       {
         headers: {

@@ -5,14 +5,21 @@ import { DashboardLayout } from '@/components/layout/DashboardLayout';
 interface PromoCode {
   id: string;
   code: string;
-  planName: string;
-  durationDays: number;
-  maxUses: number | null;
-  usedCount: number;
-  isActive: boolean;
-  expiresAt: string | null;
+  plan_name?: string;
+  planName?: string;
+  duration_days?: number;
+  durationDays?: number;
+  max_uses?: number | null;
+  maxUses?: number | null;
+  used_count?: number;
+  usedCount?: number;
+  is_active?: boolean;
+  isActive?: boolean;
+  expires_at?: string | null;
+  expiresAt?: string | null;
   notes: string | null;
-  createdAt: string;
+  created_at?: string;
+  createdAt?: string;
 }
 
 interface Plan {
@@ -72,7 +79,7 @@ export default function AdminPromoCodes() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const stored = localStorage.getItem('sayina_user_role');
-    if (stored && stored !== 'admin') {
+    if (stored !== 'admin') {
       router.replace('/dashboard');
       return;
     }
@@ -136,7 +143,7 @@ export default function AdminPromoCodes() {
   };
 
   return (
-    <DashboardLayout title="Promo Codes" activePage="account">
+    <DashboardLayout title="Promo Codes" activePage="promo-codes">
       <div className="flex items-center justify-between mb-6">
         <div>
           <p className="text-gray-500 text-sm">Generate codes to give customers free plan access.</p>
@@ -271,7 +278,7 @@ export default function AdminPromoCodes() {
       )}
 
       {/* Codes table */}
-      <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+      <div className="bg-white rounded-xl shadow-sm overflow-x-auto">
         {loading ? (
           <div className="p-12 text-center text-gray-400">Loading…</div>
         ) : codes.length === 0 ? (
@@ -316,15 +323,15 @@ export default function AdminPromoCodes() {
                       </button>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-gray-700">{c.planName}</td>
-                  <td className="px-4 py-3 text-gray-700">{c.durationDays} days</td>
+                  <td className="px-4 py-3 text-gray-700">{c.plan_name ?? c.planName}</td>
+                  <td className="px-4 py-3 text-gray-700">{c.duration_days ?? c.durationDays} days</td>
                   <td className="px-4 py-3 text-gray-700">
-                    {c.usedCount}{c.maxUses ? ` / ${c.maxUses}` : ''}
+                    {c.used_count ?? c.usedCount ?? 0}{(c.max_uses ?? c.maxUses) ? ` / ${c.max_uses ?? c.maxUses}` : ''}
                   </td>
                   <td className="px-4 py-3 text-gray-400 text-xs max-w-[150px] truncate">{c.notes || '—'}</td>
                   <td className="px-4 py-3">
-                    <span className={`text-xs font-semibold px-2 py-1 rounded-full ${c.isActive ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
-                      {c.isActive ? 'Active' : 'Inactive'}
+                    <span className={`text-xs font-semibold px-2 py-1 rounded-full ${(c.is_active ?? c.isActive) ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
+                      {(c.is_active ?? c.isActive) ? 'Active' : 'Inactive'}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
@@ -332,7 +339,7 @@ export default function AdminPromoCodes() {
                       onClick={() => toggleCode(c.id)}
                       className="text-xs text-gray-400 hover:text-gray-700 underline"
                     >
-                      {c.isActive ? 'Deactivate' : 'Activate'}
+                      {(c.is_active ?? c.isActive) ? 'Deactivate' : 'Activate'}
                     </button>
                   </td>
                 </tr>

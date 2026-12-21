@@ -13,15 +13,55 @@ const DATE_RANGE_OPTIONS: { value: DateRange; label: string }[] = [
 ];
 
 interface EnvelopeAnalytics {
-  by_date: { date: string; completed: number; pending: number; declined: number; draft: number; total: number }[];
-  by_status: Record<string, number>;
+  by_date: Array<Record<string, any>>;
+  by_status: Record<string, number> | Array<{ status: string; count: number | string }>;
   summary: { completion_rate: number; avg_completion_time: number };
 }
 
 interface SignerAnalytics {
-  by_status: Record<string, number>;
-  device_breakdown: Record<string, number>;
+  by_status: Record<string, number> | Array<{ status: string; count: number | string }>;
+  device_breakdown: Record<string, number> | Array<{ device: string; count: number | string }>;
   summary: { avg_time_to_sign: number; view_to_sign_rate: number };
+}
+
+function normalizeCounts(
+  raw: Record<string, number> | Array<Record<string, any>> | undefined | null,
+  keyName: string
+): Record<string, number> {
+  const result: Record<string, number> = {};
+  if (!raw) return result;
+  if (Array.isArray(raw)) {
+    for (const row of raw) {
+      const k = String(row?.[keyName] || 'unknown').toLowerCase();
+      result[k] = (result[k] || 0) + (Number(row?.count) || 0);
+    }
+    return result;
+  }
+  for (const [k, v] of Object.entries(raw)) {
+    result[k.toLowerCase()] = Number(v) || 0;
+  }
+  return result;
+}
+
+function normalizeByDate(raw: Array<Record<string, any>> | undefined | null) {
+  if (!Array.isArray(raw)) return [];
+  const map = new Map<string, { date: string; completed: number; pending: number; declined: number; draft: number; total: number }>();
+  for (const row of raw) {
+    const dateKey = String(row?.date || '').slice(0, 10);
+    if (!dateKey) continue;
+    const existing = map.get(dateKey) || { date: dateKey, completed: 0, pending: 0, declined: 0, draft: 0, total: 0 };
+    if (row.total !== undefined) {
+      existing.total += Number(row.total) || 0;
+      existing.completed += Number(row.completed) || 0;
+      existing.pending += Number(row.pending) || 0;
+      existing.declined += Number(row.declined) || 0;
+      existing.draft += Number(row.draft) || 0;
+    } else {
+      existing.total += Number(row.count) || 0;
+    }
+    map.set(dateKey, existing);
+  }
+  return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
 }
 
 function getDateRange(range: DateRange): { start_date: string; end_date: string } | null {
@@ -41,16 +81,16 @@ function intervalForRange(range: DateRange): string {
   return 'month';
 }
 
-function formatHours(minutes: number | undefined | null): string {
-  if (minutes == null || isNaN(minutes)) return '—';
-  const h = minutes / 60;
-  if (h < 1) return `${Math.round(minutes)}m`;
-  return `${h.toFixed(1)}h`;
+function formatHours(hours: number | undefined | null): string {
+  if (hours == null || isNaN(hours)) return '—';
+  if (hours < 1) return `${Math.round(hours * 60)}m`;
+  return `${hours.toFixed(1)}h`;
 }
 
 function formatPct(value: number | undefined | null): string {
   if (value == null || isNaN(value)) return '—';
-  return `${Math.round(value * 100)}%`;
+  const normalized = value > 1 ? value : value * 100;
+  return `${Math.round(normalized)}%`;
 }
 
 export default function ReportsPage() {
@@ -113,15 +153,16 @@ export default function ReportsPage() {
     fetchData(range);
   }, [range, fetchData]);
 
-  // Derived stats
-  const byStatus = envelopeData?.by_status || {};
+  // Derived stats (safely normalize both array and object API shapes)
+  const byStatus = normalizeCounts(envelopeData?.by_status, 'status');
   const totalEnvelopes = Object.values(byStatus).reduce((a, b) => a + b, 0);
-  const completedCount = byStatus['completed'] || byStatus['signed'] || 0;
-  const pendingCount = byStatus['pending'] || byStatus['sent'] || byStatus['awaiting'] || 0;
-  const declinedCount = byStatus['declined'] || byStatus['rejected'] || 0;
+  const completedCount = (byStatus['completed'] || 0) + (byStatus['signed'] || 0);
+  const pendingCount = (byStatus['pending'] || 0) + (byStatus['sent'] || 0) + (byStatus['awaiting'] || 0) + (byStatus['in_progress'] || 0) + (byStatus['partially_signed'] || 0);
+  const declinedCount = (byStatus['declined'] || 0) + (byStatus['rejected'] || 0) + (byStatus['cancelled'] || 0) + (byStatus['expired'] || 0);
   const draftCount = byStatus['draft'] || 0;
 
   const completionRate = envelopeData?.summary?.completion_rate;
+  const completionRatePct = completionRate != null ? Math.round(completionRate > 1 ? completionRate : completionRate * 100) : null;
   const avgCompletionTime = envelopeData?.summary?.avg_completion_time;
   const viewToSignRate = signerData?.summary?.view_to_sign_rate;
   const avgTimeToSign = signerData?.summary?.avg_time_to_sign;
@@ -132,7 +173,7 @@ export default function ReportsPage() {
     { label: 'Total Sent', value: totalEnvelopes, color: 'bg-blue-500', light: 'bg-blue-50 text-blue-700' },
     { label: 'Completed', value: completedCount, color: 'bg-green-500', light: 'bg-green-50 text-green-700' },
     { label: 'Awaiting Signature', value: pendingCount, color: 'bg-yellow-500', light: 'bg-yellow-50 text-yellow-700' },
-    { label: 'Declined', value: declinedCount, color: 'bg-red-500', light: 'bg-red-50 text-red-700' },
+    { label: 'Cancelled / Expired', value: declinedCount, color: 'bg-red-500', light: 'bg-red-50 text-red-700' },
     { label: 'Avg Completion Time', value: formatHours(avgCompletionTime), color: 'bg-purple-500', light: 'bg-purple-50 text-purple-700', isText: true },
     { label: 'View-to-Sign Rate', value: formatPct(viewToSignRate), color: 'bg-indigo-500', light: 'bg-indigo-50 text-indigo-700', isText: true },
   ];
@@ -140,17 +181,18 @@ export default function ReportsPage() {
   const statusLabel = (status: string) => {
     const s = (status || '').toLowerCase();
     if (s === 'completed' || s === 'signed') return { label: 'Completed', cls: 'bg-green-100 text-green-700' };
-    if (s === 'pending' || s === 'sent' || s === 'awaiting') return { label: 'Pending', cls: 'bg-yellow-100 text-yellow-700' };
-    if (s === 'declined' || s === 'rejected') return { label: 'Declined', cls: 'bg-red-100 text-red-700' };
+    if (s === 'pending' || s === 'sent' || s === 'awaiting' || s === 'in_progress' || s === 'partially_signed') return { label: 'In Progress', cls: 'bg-yellow-100 text-yellow-700' };
+    if (s === 'expired') return { label: 'Expired', cls: 'bg-orange-100 text-orange-700' };
+    if (s === 'declined' || s === 'rejected' || s === 'cancelled') return { label: 'Declined', cls: 'bg-red-100 text-red-700' };
     return { label: 'Draft', cls: 'bg-gray-100 text-gray-500' };
   };
 
   // Chart helpers
-  const byDate = envelopeData?.by_date || [];
+  const byDate = normalizeByDate(envelopeData?.by_date);
   const maxTotal = Math.max(...byDate.map(d => d.total || 0), 1);
 
   // Device breakdown
-  const deviceBreakdown = signerData?.device_breakdown || {};
+  const deviceBreakdown = normalizeCounts(signerData?.device_breakdown, 'device');
   const totalDevices = Object.values(deviceBreakdown).reduce((a, b) => a + b, 0);
   const deviceColors: Record<string, string> = {
     android: 'bg-green-500',
@@ -163,7 +205,7 @@ export default function ReportsPage() {
   };
 
   // Signer status breakdown
-  const signerByStatus = signerData?.by_status || {};
+  const signerByStatus = normalizeCounts(signerData?.by_status, 'status');
   const totalSignerStatuses = Object.values(signerByStatus).reduce((a, b) => a + b, 0);
 
   return (
@@ -237,16 +279,16 @@ export default function ReportsPage() {
                   <div className="w-full bg-gray-100 rounded-full h-4">
                     <div
                       className="h-4 rounded-full bg-green-500 transition-all"
-                      style={{ width: `${completionRate != null ? Math.round(completionRate * 100) : pct(completedCount)}%` }}
+                      style={{ width: `${completionRatePct != null ? completionRatePct : pct(completedCount)}%` }}
                     />
                   </div>
                   <div className="flex justify-between text-xs text-gray-400 mt-1">
-                    <span>{completionRate != null ? Math.round(completionRate * 100) : pct(completedCount)}% completed</span>
+                    <span>{completionRatePct != null ? completionRatePct : pct(completedCount)}% completed</span>
                     <span>{totalEnvelopes} total envelopes</span>
                   </div>
                 </div>
                 <div className="text-3xl font-bold text-green-600">
-                  {completionRate != null ? Math.round(completionRate * 100) : pct(completedCount)}%
+                  {completionRatePct != null ? completionRatePct : pct(completedCount)}%
                 </div>
               </div>
             </div>

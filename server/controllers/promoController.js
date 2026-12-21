@@ -43,6 +43,7 @@ const applyPromoCode = async (req, res, next) => {
     const expiresAt    = promo.expiresAt    ?? promo.expires_at;
     const planId       = promo.planId       ?? promo.plan_id;
     const planName     = promo.planName     ?? promo.plan_name;
+    const planSmsCredits = parseInt(promo.smsCredits ?? promo.sms_credits ?? 0, 10) || 0;
 
     // Check code hasn't expired
     if (expiresAt && new Date(expiresAt) < new Date()) {
@@ -81,7 +82,13 @@ const applyPromoCode = async (req, res, next) => {
       // Deactivate any existing promo subscriptions for this org
       await trx('subscriptions')
         .where({ org_id: orgId, status: 'promo' })
-        .update({ status: 'cancelled' });
+        .update({ status: 'cancelled', updated_at: trx.fn.now() });
+
+      // Deactivate any free/non-paid active subscriptions so there are no duplicate active rows
+      await trx('subscriptions')
+        .where({ org_id: orgId, status: 'active' })
+        .whereNull('payfast_token')
+        .update({ status: 'cancelled', updated_at: trx.fn.now() });
 
       // Create new promo subscription
       const [subscription] = await trx('subscriptions')
@@ -96,6 +103,14 @@ const applyPromoCode = async (req, res, next) => {
           next_billing_date: endDate.toISOString(),
         })
         .returning('*');
+
+      // Ensure org has at least the promo plan's SMS credits
+      if (planSmsCredits > 0) {
+        await trx('organizations')
+          .where({ id: orgId })
+          .andWhere('sms_credits', '<', planSmsCredits)
+          .update({ sms_credits: planSmsCredits, updated_at: trx.fn.now() });
+      }
 
       // Record the redemption
       await trx('promo_code_redemptions').insert({

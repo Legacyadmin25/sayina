@@ -4,6 +4,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": ".next",
   "env": {
-    "NEXT_PUBLIC_API_URL": "https://sayina-production.up.railway.app"
+    "NEXT_PUBLIC_API_URL": "https://api.sayina.co.za",
+    "NEXT_PUBLIC_API_BASE_URL": "https://api.sayina.co.za/api/v1"
   }
 }

@@ -192,10 +192,13 @@ const cleanupTempFiles = (maxAgeMinutes = 60) => {
   });
 };
 
-// Schedule cleanup to run every hour
-setInterval(() => {
+// Schedule cleanup to run every hour (unref so CLI/tests exit cleanly)
+const cleanupTimer = setInterval(() => {
   cleanupTempFiles();
 }, 60 * 60 * 1000);
+if (typeof cleanupTimer.unref === 'function') {
+  cleanupTimer.unref();
+}
 
 module.exports = {
   documentUpload,

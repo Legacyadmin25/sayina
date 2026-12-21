@@ -102,4 +102,18 @@ router.put(
  */
 router.put('/notifications/read-all', userController.markAllNotificationsRead);
 
+/**
+ * @route   DELETE /api/v1/users/account
+ * @desc    Delete (anonymize) current user account (POPIA & store compliance)
+ * @access  Private
+ */
+router.delete(
+  '/account',
+  [
+    body('password').notEmpty().withMessage('Password confirmation is required'),
+    validationErrorHandler
+  ],
+  userController.deleteAccount
+);
+
 module.exports = router;

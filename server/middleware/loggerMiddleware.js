@@ -7,17 +7,43 @@
 const morgan = require('morgan');
 const logger = require('../config/winston');
 
-// Define custom Morgan token for request body
+const SENSITIVE_KEYS = new Set([
+  'password',
+  'current_password',
+  'new_password',
+  'credit_card',
+  'token',
+  'refresh_token',
+  'refreshToken',
+  'api_key',
+  'otp',
+  'passphrase',
+  'signature',
+  'value'
+]);
+
+const sanitizeForLog = (obj) => {
+  if (!obj || typeof obj !== 'object') return obj;
+  if (Array.isArray(obj)) return obj.map(sanitizeForLog);
+  const clean = {};
+  for (const [key, val] of Object.entries(obj)) {
+    if (SENSITIVE_KEYS.has(key)) {
+      clean[key] = '[REDACTED]';
+    } else if (typeof val === 'string' && val.length > 300) {
+      clean[key] = `${val.slice(0, 300)}...[truncated ${val.length} chars]`;
+    } else if (val && typeof val === 'object') {
+      clean[key] = sanitizeForLog(val);
+    } else {
+      clean[key] = val;
+    }
+  }
+  return clean;
+};
+
+// Define custom Morgan token for request body (dev only)
 morgan.token('body', (req) => {
-  const body = { ...req.body };
-  
-  // Remove sensitive information
-  if (body.password) body.password = '[REDACTED]';
-  if (body.credit_card) body.credit_card = '[REDACTED]';
-  if (body.token) body.token = '[REDACTED]';
-  if (body.api_key) body.api_key = '[REDACTED]';
-  
-  return JSON.stringify(body);
+  if (process.env.NODE_ENV === 'production') return '';
+  return JSON.stringify(sanitizeForLog(req.body || {}));
 });
 
 // Define custom Morgan token for response body (in development only)
@@ -40,8 +66,10 @@ morgan.token('response', (req, res) => {
   }
 });
 
-// Custom format that includes method, url, status, response time, and request body
-const morganFormat = ':remote-addr :method :url :status :response-time ms - :body';
+// Omit request body in production to avoid leaking PII/OTPs/signatures
+const morganFormat = process.env.NODE_ENV === 'production'
+  ? ':remote-addr :method :url :status :response-time ms'
+  : ':remote-addr :method :url :status :response-time ms - :body';
 
 // Create middleware
 const loggerMiddleware = morgan(morganFormat, { stream: logger.stream });

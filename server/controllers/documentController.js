@@ -8,6 +8,7 @@ const { PDFDocument, rgb } = require('pdf-lib');
 const db_module = require('../config/db');
 const { db } = db_module;
 const { ApiError } = require('../middleware/errorMiddleware');
+const { buildKey, uploadBuffer, getFileBuffer, deleteFile } = require('../services/storageService');
 
 // Accepted MIME types for upload
 const ACCEPTED_MIMETYPES = [
@@ -120,9 +121,17 @@ const uploadDocument = async (req, res, next) => {
           // Word docs: attempt LibreOffice conversion (available on Railway Linux)
           // If LibreOffice isn't available, keep the file and note it in file_type
           try {
-            const { execSync } = require('child_process');
+            const ext = path.extname(filePath).toLowerCase();
+            if (!['.doc', '.docx'].includes(ext)) {
+              throw new Error(`Unsupported Word extension: ${ext}`);
+            }
+            const { execFileSync } = require('child_process');
             const uploadDir = path.dirname(filePath);
-            execSync(`libreoffice --headless --convert-to pdf --outdir "${uploadDir}" "${filePath}"`, { timeout: 30000 });
+            execFileSync(
+              'libreoffice',
+              ['--headless', '--convert-to', 'pdf', '--outdir', uploadDir, filePath],
+              { timeout: 30000 }
+            );
             const pdfPath = filePath.replace(/\.docx?$/i, '.pdf');
             if (fs.existsSync(pdfPath)) {
               fs.unlinkSync(filePath);
@@ -156,18 +165,30 @@ const uploadDocument = async (req, res, next) => {
           } catch { pageCount = 1; }
         }
 
+        const documentId = uuidv4();
+        const storageKey = buildKey('documents', `${documentId}-${fileName}`);
+        const stored = await uploadBuffer(storageKey, fileBuffer, fileType, {
+          envelope_id: envelopeId,
+          document_id: documentId
+        });
+        const storedPath = stored.uri || stored.key;
+
+        // Clean up temporary multer/converted file once uploaded to S3
+        if (stored.storage === 's3' && fs.existsSync(filePath)) {
+          try { fs.unlinkSync(filePath); } catch (_) {}
+        }
+
         // Create document record in database
-        const _documentIdResult = await db('documents').insert({
-          id: uuidv4(),
+        await db('documents').insert({
+          id: documentId,
           envelope_id: envelopeId,
           name: fileName,
-          file_path: filePath,
+          file_path: storedPath,
           file_type: fileType,
           file_size: fileSize,
           sha256_hash: hash,
           page_count: pageCount,
-        }).returning('id');
-        const documentId = _documentIdResult[0]?.id ?? _documentIdResult[0];
+        });
 
         // Log event
         await db('events').insert({
@@ -297,18 +318,19 @@ const getDocumentPreview = async (req, res, next) => {
       throw new ApiError(403, 'You do not have permission to access this document');
     }
 
-    // Check if file exists
-    if (!fs.existsSync(document.file_path)) {
+    // Fetch file buffer from persistent storage (S3 or local dev fallback)
+    let fileBuffer;
+    try {
+      fileBuffer = await getFileBuffer(document.file_path);
+    } catch (_) {
       throw new ApiError(404, 'Document file not found');
     }
 
     // Set appropriate headers
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="${document.name}"`);
-
-    // Stream the file
-    const fileStream = fs.createReadStream(document.file_path);
-    fileStream.pipe(res);
+    res.setHeader('Content-Type', document.file_type || 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${path.basename(document.name || 'document.pdf').replace(/["\r\n]/g, '_')}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(fileBuffer);
 
     // Log event
     await db('events').insert({
@@ -356,18 +378,19 @@ const downloadDocument = async (req, res, next) => {
       throw new ApiError(403, 'You do not have permission to access this document');
     }
 
-    // Check if file exists
-    if (!fs.existsSync(document.file_path)) {
+    // Fetch file buffer from persistent storage (S3 or local dev fallback)
+    let fileBuffer;
+    try {
+      fileBuffer = await getFileBuffer(document.file_path);
+    } catch (_) {
       throw new ApiError(404, 'Document file not found');
     }
 
     // Set appropriate headers
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${document.name}"`);
-
-    // Stream the file
-    const fileStream = fs.createReadStream(document.file_path);
-    fileStream.pipe(res);
+    res.setHeader('Content-Type', document.file_type || 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${path.basename(document.name || 'document.pdf').replace(/["\r\n]/g, '_')}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(fileBuffer);
 
     // Log event
     await db('events').insert({
@@ -431,10 +454,10 @@ const deleteDocument = async (req, res, next) => {
       .where({ id })
       .delete();
 
-    // Delete file from storage
-    if (fs.existsSync(document.file_path)) {
-      fs.unlinkSync(document.file_path);
-    }
+    // Delete file from storage (best-effort)
+    try {
+      await deleteFile(document.file_path);
+    } catch (_) {}
 
     // Log event
     await db('events').insert({

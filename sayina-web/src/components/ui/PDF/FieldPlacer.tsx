@@ -178,7 +178,7 @@ function DraggableField({ field, scale, isPlacing, containerRef, onMove, onResiz
         border: `2px dashed ${colour}`,
         backgroundColor: colour + '18',
         borderRadius: 4,
-        overflow: 'hidden',
+        overflow: 'visible',
         cursor: isPlacing ? 'crosshair' : 'move',
         userSelect: 'none',
         touchAction: 'none',

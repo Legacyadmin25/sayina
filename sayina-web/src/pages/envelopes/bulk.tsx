@@ -112,10 +112,23 @@ export default function BulkSendPage() {
 
       for (const env of envelopes) {
         try {
+          const defaultFields = [
+            {
+              id: 'bulk-sig-1',
+              type: 'signature',
+              page: 1,
+              x: 72,
+              y: 650,
+              width: 180,
+              height: 50,
+              signerId: 0,
+              required: true,
+            },
+          ];
           const formData = new FormData();
           formData.append('file', file);
           formData.append('signers', JSON.stringify(env.signers));
-          formData.append('fields', JSON.stringify([]));
+          formData.append('fields', JSON.stringify(defaultFields));
 
           const res = await fetch(`${API}/envelopes/wizard`, {
             method: 'POST',
@@ -126,7 +139,11 @@ export default function BulkSendPage() {
           const data = await res.json();
           if (data.success) {
             successCount++;
-            details.push({ signer: env.signers[0].name, status: 'sent', id: data.data?.envelope?.id });
+            details.push({
+              signer: env.signers[0].name,
+              status: 'sent',
+              id: data.data?.envelopeId || data.data?.envelope?.id,
+            });
           } else {
             failCount++;
             details.push({ signer: env.signers[0].name, status: 'failed', error: data.message });
@@ -147,7 +164,7 @@ export default function BulkSendPage() {
   };
 
   return (
-    <DashboardLayout title="Bulk Send" activePage="envelopes">
+    <DashboardLayout title="Bulk Send" activePage="bulk">
       <div className="max-w-3xl mx-auto">
         {/* Progress Steps */}
         <div className="flex items-center mb-8">

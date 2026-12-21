@@ -393,6 +393,67 @@ const markAllNotificationsRead = async (req, res, next) => {
   }
 };
 
+/**
+ * @desc    Delete (anonymize) current user account (POPIA & App Store compliance)
+ * @route   DELETE /api/v1/users/account
+ * @access  Private
+ */
+const deleteAccount = async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    const { password } = req.body;
+
+    if (!password) {
+      return next(new ApiError(400, 'Password confirmation is required to delete your account'));
+    }
+
+    const user = await db('users')
+      .where({ id: userId })
+      .select('id', 'password', 'is_active')
+      .first();
+
+    if (!user || !user.is_active) {
+      return next(new ApiError(404, 'User not found'));
+    }
+
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) {
+      return next(new ApiError(401, 'Incorrect password'));
+    }
+
+    // Scrub PII while keeping record ID intact to preserve ECT Act envelope audit integrity
+    await db('users')
+      .where({ id: userId })
+      .update({
+        email: `deleted-${userId}@deleted.sayina.local`,
+        first_name: 'Deleted',
+        last_name: 'User',
+        phone: null,
+        is_active: false,
+        is_email_verified: false,
+        reset_password_token: null,
+        reset_password_expires: null,
+        verification_token: null,
+        updated_at: db.fn.now()
+      });
+
+    await db('system_logs').insert({
+      user_id: userId,
+      action: 'account_deleted',
+      metadata: JSON.stringify({ reason: 'user_requested_popia_erasure' }),
+      ip_address: req.ip,
+      user_agent: req.headers['user-agent']
+    });
+
+    res.status(200).json({
+      success: true,
+      message: 'Your account has been deleted and personal data removed.'
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getUserProfile,
   updateUserProfile,
@@ -401,5 +462,6 @@ module.exports = {
   getUserActivity,
   getUserNotifications,
   markNotificationRead,
-  markAllNotificationsRead
+  markAllNotificationsRead,
+  deleteAccount
 };

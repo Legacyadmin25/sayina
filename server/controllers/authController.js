@@ -64,7 +64,7 @@ const registerUser = async (req, res, next) => {
         id: uuidv4(),
         name: org_name,
         email: email,
-        sms_credits: 15 // Free tier starting credits
+        sms_credits: 5 // Free tier starting credits
       }).returning('id');
       // Knex returns [{id:'uuid'}] in pg — extract the string
       const orgId = orgInsert[0]?.id || orgInsert[0];
@@ -422,7 +422,7 @@ const forgotPassword = async (req, res, next) => {
       // Don't reveal if user exists
       return res.status(200).json({
         success: true,
-        message: 'If your email is registered, you will receive a password reset link'
+        message: 'If your email is registered, you will receive a password reset code.'
       });
     }
 
@@ -430,7 +430,7 @@ const forgotPassword = async (req, res, next) => {
       // Don't reveal if user is inactive
       return res.status(200).json({
         success: true,
-        message: 'If your email is registered, you will receive a password reset link'
+        message: 'If your email is registered, you will receive a password reset code.'
       });
     }
 
@@ -464,11 +464,7 @@ const forgotPassword = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      message: 'Password reset code sent to your email',
-      data: {
-        reset_token: resetToken,
-        expires_in: result.expiresIn
-      }
+      message: 'If your email is registered, you will receive a password reset code.'
     });
   } catch (error) {
     next(error);
@@ -489,25 +485,26 @@ const resetPassword = async (req, res, next) => {
 
     const { email, otp, reset_token, password } = req.body;
 
-    // Check if user exists
-    const user = await db('users')
-      .where({ 
-        email,
-        reset_password_token: reset_token
-      })
-      .where('reset_password_expires', '>', db.fn.now())
-      .select('id')
-      .first();
+    // Check if user exists with a non-expired reset request
+    const userQuery = db('users')
+      .where({ email })
+      .where('reset_password_expires', '>', db.fn.now());
+
+    if (reset_token) {
+      userQuery.andWhere({ reset_password_token: reset_token });
+    }
+
+    const user = await userQuery.select('id').first();
 
     if (!user) {
-      return next(new ApiError(400, 'Invalid or expired reset token'));
+      return next(new ApiError(400, 'Invalid or expired reset code'));
     }
 
     // Verify OTP
     const result = await verifyUserOTP(user.id, 'email', email, otp);
 
     if (!result.success) {
-      return next(new ApiError(400, 'Invalid or expired OTP'));
+      return next(new ApiError(400, 'Invalid or expired reset code'));
     }
 
     // Hash new password
@@ -637,7 +634,9 @@ const getUserProfile = async (req, res, next) => {
       subscription = await db('subscriptions')
         .join('plans', 'subscriptions.plan_id', 'plans.id')
         .where('subscriptions.org_id', profileOrgId)
-        .where('subscriptions.status', 'active')
+        .whereIn('subscriptions.status', ACTIVE_SUBSCRIPTION_STATUSES)
+        .orderByRaw("CASE WHEN subscriptions.status = 'promo' THEN 0 ELSE 1 END")
+        .orderBy('subscriptions.updated_at', 'desc')
         .select(
           'plans.id as plan_id',
           'plans.name as plan_name',
@@ -768,13 +767,7 @@ const resendOTP = async (req, res, next) => {
 
     await generateAndStoreOTP(user.id, 'email', email);
 
-    // TEMP: log OTP to console so admin can recover it while email is being fixed
-    try {
-      const debugOtp = await redisClient.get(`otp:${user.id}:email:${email}`);
-      console.log(`[OTP_LOG] uid=${user.id} email=${email} otp=${debugOtp}`);
-    } catch (_) {}
-
-    return res.status(200).json({ success: true, message: 'Verification code resent successfully.' });
+    return res.status(200).json({ success: true, message: 'If your email is registered, a new code has been sent.' });
   } catch (error) {
     next(error);
   }
@@ -799,7 +792,7 @@ const verifyOTPPublic = async (req, res, next) => {
       .first();
 
     if (!user) {
-      return next(new ApiError(404, 'User not found'));
+      return next(new ApiError(400, 'Invalid or expired verification code'));
     }
 
     // knexSnakeCaseMappers converts results to camelCase — support both forms
@@ -811,14 +804,7 @@ const verifyOTPPublic = async (req, res, next) => {
     }
 
     if (isEmailVerified) {
-      // Already verified — just issue tokens so they can log in
-      const token = generateToken(user.id);
-      const refreshToken = generateRefreshToken(user.id);
-      return res.status(200).json({
-        success: true,
-        message: 'Email already verified',
-        data: { token, refreshToken, user: { id: user.id, email: user.email, role: user.role } }
-      });
+      return next(new ApiError(400, 'Email is already verified. Please log in with your password.'));
     }
 
     const result = await verifyUserOTP(user.id, 'email', email, otp);

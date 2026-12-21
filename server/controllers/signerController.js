@@ -358,14 +358,14 @@ const sendReminder = async (req, res, next) => {
       return next(new ApiError(404, 'Signer not found or does not belong to your organization'));
     }
 
-    // Check if envelope is in sent or partially signed status
-    if (!['sent', 'partially_signed'].includes(signer.envelope_status)) {
-      return next(new ApiError(400, 'Cannot send reminder for an envelope that is not in sent or partially signed status'));
+    // Check if envelope is in sent or in_progress status
+    if (!['sent', 'in_progress'].includes(signer.envelope_status)) {
+      return next(new ApiError(400, 'Cannot send reminder for an envelope that is not active for signing'));
     }
 
-    // Check if signer has already signed
-    if (signer.status === 'signed') {
-      return next(new ApiError(400, 'Cannot send reminder to a signer who has already signed'));
+    // Check if signer has already completed or exited
+    if (['completed', 'signed', 'declined', 'cancelled'].includes(signer.status)) {
+      return next(new ApiError(400, 'Cannot send reminder to a signer who has already completed signing'));
     }
 
     // Get organization details
@@ -374,29 +374,48 @@ const sendReminder = async (req, res, next) => {
       .select('name', 'email', 'logo_path')
       .first();
 
-    // Get documents in the envelope
-    const documents = await db('documents')
-      .where('envelope_id', signer.envelope_id)
-      .select('id', 'name', 'file_path')
-      .orderBy('created_at', 'asc');
+    // Ensure durable signing token exists
+    const { v4: uuidv4Local } = require('uuid');
+    const { redisClient } = require('../config/redis');
+    const { sendEmail } = require('../services/emailService');
+    let signingToken = signer.signing_token;
+    if (!signingToken) {
+      signingToken = uuidv4Local();
+      await db('signers')
+        .where({ id: signer.id })
+        .update({ signing_token: signingToken, updated_at: db.fn.now() });
+      try {
+        await redisClient.set(
+          `signing_token:${signingToken}`,
+          JSON.stringify({ envelope_id: signer.envelope_id, signer_id: signer.id }),
+          'EX',
+          30 * 24 * 60 * 60
+        );
+      } catch (_) {}
+    }
 
-    // Generate signing URL
-    const signingUrl = generateSigningUrl(signer.envelope_id, signer.id, signer.access_token);
+    const baseClientUrl = process.env.APP_URL || process.env.CLIENT_URL || 'https://sayina.co.za';
+    const signingUrl = `${baseClientUrl}/sign/${signingToken}`;
+    const signerName = `${signer.first_name || ''} ${signer.last_name || ''}`.trim() || signer.email;
 
-    // Send reminder email
-    await sendSigningInvitation(
+    // Send reminder email via unified emailService (Resend in prod)
+    await sendEmail(
       signer.email,
-      signer.name,
-      {
-        envelope_name: signer.envelope_name,
-        envelope_message: signer.envelope_message,
-        custom_message: custom_message || null,
-        documents: documents.map(doc => doc.name),
-        signing_url: signingUrl,
-        organization_name: organization.name,
-        organization_logo: organization.logo_path,
-        is_reminder: true
-      }
+      `Reminder: Please sign "${signer.envelope_name}"`,
+      `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
+        <div style="background:#1a1a1a;padding:20px;text-align:center;border-radius:8px 8px 0 0;">
+          <h2 style="color:#D4A832;margin:0;">Reminder: Signature Requested</h2>
+        </div>
+        <div style="padding:24px;border:1px solid #e5e7eb;border-top:none;">
+          <p>Hi ${signerName},</p>
+          <p><strong>${organization?.name || 'Sayina'}</strong> is waiting for your signature on "<strong>${signer.envelope_name}</strong>".</p>
+          ${custom_message ? `<p style="color:#374151;background:#f9fafb;padding:12px;border-left:3px solid #D4A832;">${custom_message}</p>` : ''}
+          <p style="text-align:center;margin:24px 0;">
+            <a href="${signingUrl}" style="background:#D4A832;color:#fff;padding:12px 24px;text-decoration:none;border-radius:6px;font-weight:bold;display:inline-block;">Review &amp; Sign Document</a>
+          </p>
+          <p style="color:#666;font-size:13px;">Or copy this link into your browser:<br>${signingUrl}</p>
+        </div>
+      </div>`
     );
 
     // Log reminder
@@ -406,7 +425,7 @@ const sendReminder = async (req, res, next) => {
       metadata: JSON.stringify({
         signer_id: id,
         envelope_id: signer.envelope_id,
-        signer_name: signer.name,
+        signer_name: signerName,
         signer_email: signer.email
       }),
       ip_address: req.ip,
@@ -417,8 +436,9 @@ const sendReminder = async (req, res, next) => {
     await db('signers')
       .where('id', id)
       .update({
-        reminder_count: db.raw('reminder_count + 1'),
+        reminder_count: db.raw('COALESCE(reminder_count, 0) + 1'),
         last_reminded_at: db.fn.now(),
+        reminder_sent_at: db.fn.now(),
         updated_at: db.fn.now()
       });
 

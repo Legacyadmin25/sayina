@@ -4,71 +4,139 @@ const { db } = require('../config/db');
 require('dotenv').config();
 
 /**
- * Generate PayFast signature for payment data
- * @param {object} data - Payment data to sign
- * @returns {string} - Generated signature
+ * PayFast URL encoding helper matching official PayFast specification:
+ * RFC 3986 encoding with spaces encoded as '+'
  */
-const generateSignature = (data) => {
-  // Create a string from the data
-  const dataString = Object.keys(data)
-    .filter(key => key !== 'signature' && data[key] !== '')
-    .sort()
-    .map(key => `${key}=${encodeURIComponent(data[key]).replace(/%20/g, '+').replace(/[!'()]/g, escape).replace(/\*/g, '%2A')}`)
+const pfEncode = (value) =>
+  encodeURIComponent(String(value).trim())
+    .replace(/%20/g, '+')
+    .replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
+/**
+ * Build PayFast parameter string preserving EXACT key order (required for checkout & ITN).
+ */
+const buildOrderedParamString = (data) => {
+  return Object.keys(data)
+    .filter((key) => key !== 'signature' && data[key] !== undefined && data[key] !== null && String(data[key]).trim() !== '')
+    .map((key) => `${key}=${pfEncode(data[key])}`)
     .join('&');
+};
 
-  // Add passphrase if set
-  const passphrase = process.env.PAYFAST_PASSPHRASE;
-  const signatureString = passphrase ? `${dataString}&passphrase=${encodeURIComponent(passphrase)}` : dataString;
-
-  // Generate MD5 hash
+/**
+ * Generate PayFast MD5 signature for checkout & ITN webhooks (exact field order — NEVER sorted).
+ */
+const generateSignature = (data, passphraseOverride = undefined) => {
+  const dataString = buildOrderedParamString(data);
+  const passphrase = passphraseOverride !== undefined ? passphraseOverride : process.env.PAYFAST_PASSPHRASE;
+  const signatureString = passphrase && String(passphrase).trim() !== ''
+    ? `${dataString}&passphrase=${pfEncode(passphrase)}`
+    : dataString;
   return crypto.createHash('md5').update(signatureString).digest('hex');
 };
 
 /**
- * Validate PayFast signature for webhook notifications
- * @param {object} data - Payment data to validate
- * @returns {boolean} - Whether signature is valid
+ * Generate sorted PayFast signature for Subscription REST API calls (/subscriptions/api/*).
  */
-const validateSignature = (data) => {
-  const receivedSignature = data.signature;
-  const calculatedSignature = generateSignature(data);
-  return receivedSignature === calculatedSignature;
+const generateApiSignature = (data) => {
+  const passphrase = process.env.PAYFAST_PASSPHRASE;
+  const payload = { ...data };
+  if (passphrase && String(passphrase).trim() !== '') {
+    payload.passphrase = String(passphrase).trim();
+  }
+  const dataString = Object.keys(payload)
+    .filter((key) => payload[key] !== undefined && payload[key] !== null && String(payload[key]).trim() !== '')
+    .sort()
+    .map((key) => `${key}=${pfEncode(payload[key])}`)
+    .join('&');
+  return crypto.createHash('md5').update(dataString).digest('hex');
 };
 
 /**
- * Generate payment URL for one-time payment
- * @param {object} paymentData - Payment details
- * @returns {object} - Payment URL and data
+ * Validate PayFast signature for webhook notifications.
+ */
+const validateSignature = (data) => {
+  if (!data || !data.signature) return false;
+  const received = String(data.signature).trim().toLowerCase();
+  const calculated = generateSignature(data).toLowerCase();
+  return received === calculated;
+};
+
+/**
+ * Confirm ITN authenticity directly with PayFast's /eng/query/validate endpoint.
+ */
+const verifyPayfastServerValidation = async (data) => {
+  if (process.env.NODE_ENV === 'test') {
+    return true;
+  }
+  try {
+    const validateUrl = process.env.PAYFAST_SANDBOX === 'true'
+      ? 'https://sandbox.payfast.co.za/eng/query/validate'
+      : 'https://www.payfast.co.za/eng/query/validate';
+    const body = buildOrderedParamString(data);
+    const response = await axios.post(validateUrl, body, {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      timeout: 15000
+    });
+    return String(response.data || '').trim() === 'VALID';
+  } catch (err) {
+    console.error('PayFast server-to-server validation error:', err.message);
+    return false;
+  }
+};
+
+/**
+ * Generate payment URL & signed form payload for one-time payment (SMS top-up).
  */
 const generateOneTimePaymentUrl = async (paymentData) => {
   try {
-    const { amount, itemName, itemDescription, email, firstName, lastName, returnUrl, cancelUrl, notifyUrl, customStr1, customStr2, customStr3 } = paymentData;
+    const {
+      amount,
+      itemName,
+      itemDescription,
+      email,
+      firstName,
+      lastName,
+      returnUrl,
+      cancelUrl,
+      notifyUrl,
+      mPaymentId,
+      transactionId,
+      customStr1,
+      customStr2,
+      customStr3
+    } = paymentData;
 
-    // Set up PayFast API URL
-    const payfastUrl = process.env.PAYFAST_SANDBOX === 'true' 
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      return { success: false, message: 'Invalid payment amount' };
+    }
+
+    const payfastUrl = process.env.PAYFAST_SANDBOX === 'true'
       ? 'https://sandbox.payfast.co.za/eng/process'
       : 'https://www.payfast.co.za/eng/process';
 
-    // Prepare payment data
+    const baseClient = process.env.APP_URL || process.env.CLIENT_URL || 'https://sayina.co.za';
+    const baseApi = process.env.API_URL || 'https://api.sayina.co.za';
+
+    // Exact PayFast field order
     const data = {
-      merchant_id: process.env.PAYFAST_MERCHANT_ID,
-      merchant_key: process.env.PAYFAST_MERCHANT_KEY,
-      return_url: returnUrl || `${process.env.CLIENT_URL}/payment/success`,
-      cancel_url: cancelUrl || `${process.env.CLIENT_URL}/payment/cancel`,
-      notify_url: notifyUrl || `${process.env.API_URL}/api/v1/webhooks/payfast`,
+      merchant_id: process.env.PAYFAST_MERCHANT_ID || '',
+      merchant_key: process.env.PAYFAST_MERCHANT_KEY || '',
+      return_url: returnUrl || `${baseClient}/account/sms-topup?status=success`,
+      cancel_url: cancelUrl || `${baseClient}/account/sms-topup?status=cancelled`,
+      notify_url: notifyUrl || `${baseApi}/api/v1/webhooks/payfast`,
       name_first: firstName || '',
       name_last: lastName || '',
       email_address: email,
-      m_payment_id: customStr1 || '',
-      amount: amount.toFixed(2),
+      m_payment_id: mPaymentId || transactionId || customStr1 || '',
+      amount: numericAmount.toFixed(2),
       item_name: itemName,
       item_description: itemDescription || '',
       custom_str1: customStr1 || '',
       custom_str2: customStr2 || '',
-      custom_str3: customStr3 || '',
+      custom_str3: customStr3 || ''
     };
 
-    // Generate signature
     data.signature = generateSignature(data);
 
     return {
@@ -87,59 +155,65 @@ const generateOneTimePaymentUrl = async (paymentData) => {
 };
 
 /**
- * Generate subscription payment URL
- * @param {object} subscriptionData - Subscription details
- * @returns {object} - Payment URL and data
+ * Generate subscription payment URL & signed form payload (recurring monthly).
  */
 const generateSubscriptionUrl = async (subscriptionData) => {
   try {
-    const { 
-      amount, 
-      itemName, 
-      itemDescription, 
-      email, 
-      firstName, 
-      lastName, 
-      returnUrl, 
-      cancelUrl, 
-      notifyUrl, 
-      customStr1, 
-      customStr2, 
+    const {
+      amount,
+      itemName,
+      itemDescription,
+      email,
+      firstName,
+      lastName,
+      returnUrl,
+      cancelUrl,
+      notifyUrl,
+      mPaymentId,
+      transactionId,
+      customStr1,
+      customStr2,
       customStr3,
       frequency,
       cycles
     } = subscriptionData;
 
-    // Set up PayFast API URL
-    const payfastUrl = process.env.PAYFAST_SANDBOX === 'true' 
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      return { success: false, message: 'Invalid subscription amount' };
+    }
+
+    const payfastUrl = process.env.PAYFAST_SANDBOX === 'true'
       ? 'https://sandbox.payfast.co.za/eng/process'
       : 'https://www.payfast.co.za/eng/process';
 
-    // Prepare subscription data
+    const baseClient = process.env.APP_URL || process.env.CLIENT_URL || 'https://sayina.co.za';
+    const baseApi = process.env.API_URL || 'https://api.sayina.co.za';
+
+    // Exact PayFast field order
     const data = {
-      merchant_id: process.env.PAYFAST_MERCHANT_ID,
-      merchant_key: process.env.PAYFAST_MERCHANT_KEY,
-      return_url: returnUrl || `${process.env.CLIENT_URL}/subscription/success`,
-      cancel_url: cancelUrl || `${process.env.CLIENT_URL}/subscription/cancel`,
-      notify_url: notifyUrl || `${process.env.API_URL}/api/v1/webhooks/payfast`,
+      merchant_id: process.env.PAYFAST_MERCHANT_ID || '',
+      merchant_key: process.env.PAYFAST_MERCHANT_KEY || '',
+      return_url: returnUrl || `${baseClient}/account/subscription?status=success`,
+      cancel_url: cancelUrl || `${baseClient}/account/subscription?status=cancelled`,
+      notify_url: notifyUrl || `${baseApi}/api/v1/webhooks/payfast`,
       name_first: firstName || '',
       name_last: lastName || '',
       email_address: email,
-      m_payment_id: customStr1 || '',
-      amount: amount.toFixed(2),
+      m_payment_id: mPaymentId || transactionId || customStr1 || '',
+      amount: numericAmount.toFixed(2),
       item_name: itemName,
       item_description: itemDescription || '',
       custom_str1: customStr1 || '',
       custom_str2: customStr2 || '',
       custom_str3: customStr3 || '',
-      subscription_type: 1, // 1 for recurring subscription
-      billing_date: new Date().toISOString().split('T')[0], // Today's date
-      recurring_amount: amount.toFixed(2),
-      frequency: frequency || 3, // 3 = Monthly
-      cycles: cycles || 0 // 0 = Indefinite
+      subscription_type: '1',
+      billing_date: new Date().toISOString().split('T')[0],
+      recurring_amount: numericAmount.toFixed(2),
+      frequency: String(frequency || 3), // 3 = Monthly
+      cycles: String(cycles || 0) // 0 = Indefinite
     };
 
-    // Generate signature
     data.signature = generateSignature(data);
 
     return {
@@ -158,30 +232,28 @@ const generateSubscriptionUrl = async (subscriptionData) => {
 };
 
 /**
- * Fetch subscription details from PayFast
- * @param {string} token - PayFast token
- * @returns {object} - Subscription details
+ * Fetch subscription details from PayFast.
  */
 const fetchSubscription = async (token) => {
   try {
     const apiUrl = process.env.PAYFAST_SANDBOX === 'true'
-      ? 'https://sandbox.payfast.co.za/subscriptions/api'
-      : 'https://api.payfast.co.za/subscriptions/api';
-
-    const response = await axios.get(`${apiUrl}/fetch`, {
-      params: { token },
-      headers: {
-        'merchant-id': process.env.PAYFAST_MERCHANT_ID,
-        'version': 'v1',
-        'timestamp': Math.floor(Date.now() / 1000),
-        'signature': generateSignature({ token })
-      }
+      ? 'https://api.payfast.co.za/subscriptions'
+      : 'https://api.payfast.co.za/subscriptions';
+    const timestamp = new Date().toISOString().slice(0, 19);
+    const headers = {
+      'merchant-id': process.env.PAYFAST_MERCHANT_ID,
+      version: 'v1',
+      timestamp
+    };
+    headers.signature = generateApiSignature({
+      'merchant-id': headers['merchant-id'],
+      version: headers.version,
+      timestamp
     });
 
-    return {
-      success: true,
-      data: response.data
-    };
+    const params = process.env.PAYFAST_SANDBOX === 'true' ? { testing: 'true' } : {};
+    const response = await axios.get(`${apiUrl}/${token}/fetch`, { headers, params });
+    return { success: true, data: response.data };
   } catch (error) {
     console.error('Error fetching subscription:', error.response?.data || error.message);
     return {
@@ -193,32 +265,25 @@ const fetchSubscription = async (token) => {
 };
 
 /**
- * Cancel subscription in PayFast
- * @param {string} token - PayFast token
- * @returns {object} - Cancellation result
+ * Cancel subscription in PayFast.
  */
 const cancelSubscription = async (token) => {
   try {
-    const apiUrl = process.env.PAYFAST_SANDBOX === 'true'
-      ? 'https://sandbox.payfast.co.za/subscriptions/api'
-      : 'https://api.payfast.co.za/subscriptions/api';
-
-    const response = await axios.put(`${apiUrl}/cancel`, 
-      { token },
-      {
-        headers: {
-          'merchant-id': process.env.PAYFAST_MERCHANT_ID,
-          'version': 'v1',
-          'timestamp': Math.floor(Date.now() / 1000),
-          'signature': generateSignature({ token })
-        }
-      }
-    );
-
-    return {
-      success: true,
-      data: response.data
+    const timestamp = new Date().toISOString().slice(0, 19);
+    const headers = {
+      'merchant-id': process.env.PAYFAST_MERCHANT_ID,
+      version: 'v1',
+      timestamp
     };
+    headers.signature = generateApiSignature({
+      'merchant-id': headers['merchant-id'],
+      version: headers.version,
+      timestamp
+    });
+
+    const params = process.env.PAYFAST_SANDBOX === 'true' ? { testing: 'true' } : {};
+    const response = await axios.put(`https://api.payfast.co.za/subscriptions/${token}/cancel`, {}, { headers, params });
+    return { success: true, data: response.data };
   } catch (error) {
     console.error('Error cancelling subscription:', error.response?.data || error.message);
     return {
@@ -230,26 +295,34 @@ const cancelSubscription = async (token) => {
 };
 
 /**
- * Process PayFast payment notification (ITN)
- * @param {object} data - Payment notification data
- * @returns {object} - Processing result
+ * Process PayFast payment notification (ITN) with signature check, merchant check,
+ * server-to-server validation, amount check, and idempotency.
+ *
+ * Aligned custom fields:
+ * - m_payment_id: internal transaction UUID
+ * - custom_str1: org_id
+ * - custom_str2: 'subscription' | 'sms_topup'
+ * - custom_str3: plan_id
  */
 const processPaymentNotification = async (data) => {
   try {
-    // Validate signature
     if (!validateSignature(data)) {
-      return {
-        success: false,
-        message: 'Invalid signature'
-      };
+      return { success: false, message: 'Invalid signature' };
     }
 
-    // Extract payment data
+    if (process.env.PAYFAST_MERCHANT_ID && data.merchant_id && String(data.merchant_id) !== String(process.env.PAYFAST_MERCHANT_ID)) {
+      return { success: false, message: 'Merchant ID mismatch' };
+    }
+
+    const serverValid = await verifyPayfastServerValidation(data);
+    if (!serverValid) {
+      return { success: false, message: 'PayFast server validation failed' };
+    }
+
     const {
       payment_status,
       m_payment_id,
       pf_payment_id,
-      item_name,
       amount_gross,
       amount_fee,
       amount_net,
@@ -259,115 +332,125 @@ const processPaymentNotification = async (data) => {
       token
     } = data;
 
-    // Determine payment type from custom_str2
-    const paymentType = custom_str2 || 'unknown';
-    
-    // Get organization ID from custom_str1
+    // Idempotency check
+    if (pf_payment_id) {
+      const existingCompleted = await db('transactions')
+        .where({ payfast_payment_id: String(pf_payment_id), status: 'completed' })
+        .first();
+      if (existingCompleted) {
+        return { success: true, message: 'Duplicate payment notification already processed' };
+      }
+    }
+
     const orgId = custom_str1;
-    
+    const paymentType = custom_str2 || 'unknown';
+    const planId = custom_str3;
+    const transactionId = m_payment_id;
+
     if (!orgId) {
-      return {
-        success: false,
-        message: 'Missing organization ID'
-      };
+      return { success: false, message: 'Missing organization ID' };
     }
 
-    // Check if organization exists
-    const organization = await db('organizations')
-      .where({ id: orgId })
-      .first();
-
+    const organization = await db('organizations').where({ id: orgId }).first();
     if (!organization) {
-      return {
-        success: false,
-        message: 'Organization not found'
-      };
+      return { success: false, message: 'Organization not found' };
     }
 
-    // Process based on payment type
+    if (payment_status !== 'COMPLETE') {
+      if (transactionId) {
+        await db('transactions')
+          .where({ id: transactionId, org_id: orgId })
+          .update({
+            status: payment_status === 'CANCELLED' ? 'cancelled' : 'failed',
+            payfast_payment_id: pf_payment_id || null,
+            updated_at: db.fn.now()
+          })
+          .catch(() => {});
+      }
+      return { success: true, message: `Payment notification received with status: ${payment_status}` };
+    }
+
+    if (!planId) {
+      return { success: false, message: 'Missing plan ID' };
+    }
+
+    const plan = await db('plans').where({ id: planId }).first();
+    if (!plan) {
+      return { success: false, message: 'Plan not found' };
+    }
+
+    // Amount verification (cents tolerance of R1.00 for rounding)
+    const grossCents = Math.round(parseFloat(amount_gross || '0') * 100);
+    if (!Number.isFinite(grossCents) || Math.abs(grossCents - Number(plan.price)) > 100) {
+      return { success: false, message: 'Payment amount mismatch' };
+    }
+
     if (paymentType === 'subscription') {
-      // Handle subscription payment
-      if (payment_status === 'COMPLETE') {
-        // Get plan ID from custom_str3
-        const planId = custom_str3;
-        
-        if (!planId) {
-          return {
-            success: false,
-            message: 'Missing plan ID'
-          };
-        }
-
-        // Check if plan exists
-        const plan = await db('plans')
-          .where({ id: planId })
-          .first();
-
-        if (!plan) {
-          return {
-            success: false,
-            message: 'Plan not found'
-          };
-        }
-
-        // Check if subscription already exists
-        const existingSubscription = await db('subscriptions')
-          .where({ org_id: orgId, plan_id: planId })
-          .first();
-
-        // Deactivate any other active subscriptions for this org (handles upgrades/downgrades)
-        await db('subscriptions')
+      await db.transaction(async (trx) => {
+        // Cancel all other active or promo subscriptions for this org
+        await trx('subscriptions')
           .where('org_id', orgId)
-          .whereNot('plan_id', planId)
-          .where('status', 'active')
-          .update({ status: 'cancelled', updated_at: db.fn.now() });
+          .whereIn('status', ['active', 'promo'])
+          .update({ status: 'cancelled', cancelled_at: trx.fn.now(), updated_at: trx.fn.now() });
 
-        if (existingSubscription) {
-          // Update existing subscription
-          await db('subscriptions')
-            .where({ id: existingSubscription.id })
-            .update({
-              payfast_token: token,
-              status: 'active',
-              start_date: db.fn.now(),
-              next_billing_date: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days from now
-              updated_at: db.fn.now()
-            });
-        } else {
-          // Create new subscription
-          await db('subscriptions').insert({
+        const nextBillingDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+        const [newSub] = await trx('subscriptions')
+          .insert({
             org_id: orgId,
             plan_id: planId,
-            payfast_token: token,
+            payfast_token: token || null,
             status: 'active',
-            start_date: db.fn.now(),
-            next_billing_date: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days from now
+            start_date: trx.fn.now(),
+            next_billing_date: nextBillingDate.toISOString(),
+            created_at: trx.fn.now(),
+            updated_at: trx.fn.now()
+          })
+          .returning('*');
+
+        if (plan.sms_credits > 0) {
+          await trx('organizations')
+            .where({ id: orgId })
+            .andWhere('sms_credits', '<', plan.sms_credits)
+            .update({ sms_credits: plan.sms_credits, updated_at: trx.fn.now() });
+        }
+
+        const txMeta = JSON.stringify({
+          payment_id: transactionId,
+          payfast_payment_id: pf_payment_id,
+          plan_id: planId,
+          plan_name: plan.name,
+          amount_gross,
+          amount_fee,
+          amount_net,
+          token
+        });
+
+        const updatedRows = transactionId
+          ? await trx('transactions')
+              .where({ id: transactionId, org_id: orgId })
+              .update({
+                subscription_id: newSub.id,
+                payfast_payment_id: pf_payment_id || null,
+                status: 'completed',
+                metadata: txMeta,
+                updated_at: trx.fn.now()
+              })
+          : 0;
+
+        if (!updatedRows) {
+          await trx('transactions').insert({
+            org_id: orgId,
+            subscription_id: newSub.id,
+            payfast_payment_id: pf_payment_id || null,
+            type: 'subscription',
+            amount: grossCents,
+            currency: 'ZAR',
+            status: 'completed',
+            metadata: txMeta
           });
         }
 
-        // Record transaction
-        await db('transactions').insert({
-          org_id: orgId,
-          subscription_id: existingSubscription?.id,
-          payfast_payment_id: pf_payment_id,
-          type: 'subscription',
-          amount: parseFloat(amount_gross) * 100, // Convert to cents
-          currency: 'ZAR',
-          status: 'completed',
-          metadata: JSON.stringify({
-            payment_id: m_payment_id,
-            payfast_payment_id: pf_payment_id,
-            plan_id: planId,
-            plan_name: plan.name,
-            amount_gross,
-            amount_fee,
-            amount_net,
-            token
-          })
-        });
-
-        // Log system event
-        await db('system_logs').insert({
+        await trx('system_logs').insert({
           action: 'subscription_payment_received',
           metadata: JSON.stringify({
             org_id: orgId,
@@ -377,87 +460,68 @@ const processPaymentNotification = async (data) => {
             payment_id: pf_payment_id
           })
         });
+      });
 
-        return {
-          success: true,
-          message: 'Subscription payment processed successfully'
-        };
-      }
-    } else if (paymentType === 'sms_topup') {
-      // Handle SMS top-up payment
-      if (payment_status === 'COMPLETE') {
-        // Get SMS plan ID from custom_str3
-        const smsPlanId = custom_str3;
-        
-        if (!smsPlanId) {
-          return {
-            success: false,
-            message: 'Missing SMS plan ID'
-          };
-        }
+      return { success: true, message: 'Subscription payment processed successfully' };
+    }
 
-        // Check if SMS plan exists
-        const smsPlan = await db('plans')
-          .where({ id: smsPlanId })
-          .first();
-
-        if (!smsPlan) {
-          return {
-            success: false,
-            message: 'SMS plan not found'
-          };
-        }
-
-        // Add SMS credits to organization
-        await db('organizations')
+    if (paymentType === 'sms_topup') {
+      await db.transaction(async (trx) => {
+        await trx('organizations')
           .where({ id: orgId })
-          .increment('sms_credits', smsPlan.sms_credits);
+          .increment('sms_credits', Number(plan.sms_credits) || 0);
 
-        // Record transaction
-        await db('transactions').insert({
-          org_id: orgId,
+        const txMeta = JSON.stringify({
+          payment_id: transactionId,
           payfast_payment_id: pf_payment_id,
-          type: 'sms_topup',
-          amount: parseFloat(amount_gross) * 100, // Convert to cents
-          currency: 'ZAR',
-          status: 'completed',
-          metadata: JSON.stringify({
-            payment_id: m_payment_id,
-            payfast_payment_id: pf_payment_id,
-            sms_plan_id: smsPlanId,
-            sms_plan_name: smsPlan.name,
-            sms_credits: smsPlan.sms_credits,
-            amount_gross,
-            amount_fee,
-            amount_net
-          })
+          sms_plan_id: planId,
+          sms_plan_name: plan.name,
+          sms_credits: plan.sms_credits,
+          amount_gross,
+          amount_fee,
+          amount_net
         });
 
-        // Log system event
-        await db('system_logs').insert({
+        const updatedRows = transactionId
+          ? await trx('transactions')
+              .where({ id: transactionId, org_id: orgId })
+              .update({
+                payfast_payment_id: pf_payment_id || null,
+                status: 'completed',
+                metadata: txMeta,
+                updated_at: trx.fn.now()
+              })
+          : 0;
+
+        if (!updatedRows) {
+          await trx('transactions').insert({
+            org_id: orgId,
+            payfast_payment_id: pf_payment_id || null,
+            type: 'sms_topup',
+            amount: grossCents,
+            currency: 'ZAR',
+            status: 'completed',
+            metadata: txMeta
+          });
+        }
+
+        await trx('system_logs').insert({
           action: 'sms_topup_payment_received',
           metadata: JSON.stringify({
             org_id: orgId,
-            sms_plan_id: smsPlanId,
-            sms_plan_name: smsPlan.name,
-            sms_credits: smsPlan.sms_credits,
+            sms_plan_id: planId,
+            sms_plan_name: plan.name,
+            sms_credits: plan.sms_credits,
             amount: amount_gross,
             payment_id: pf_payment_id
           })
         });
+      });
 
-        return {
-          success: true,
-          message: 'SMS top-up payment processed successfully'
-        };
-      }
+      return { success: true, message: 'SMS top-up payment processed successfully' };
     }
 
-    // Default response for other payment types or statuses
-    return {
-      success: true,
-      message: `Payment notification received with status: ${payment_status}`
-    };
+    return { success: true, message: `Payment notification received for type: ${paymentType}` };
   } catch (error) {
     console.error('Error processing payment notification:', error);
     return {
@@ -470,7 +534,9 @@ const processPaymentNotification = async (data) => {
 
 module.exports = {
   generateSignature,
+  generateApiSignature,
   validateSignature,
+  verifyPayfastServerValidation,
   generateOneTimePaymentUrl,
   generateSubscriptionUrl,
   fetchSubscription,

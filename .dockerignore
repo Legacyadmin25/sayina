@@ -1,0 +1,17 @@
+node_modules
+sayina-web
+client
+mobile
+.git
+.github
+.claude
+.clone
+.vercel
+.env
+.env.*
+uploads
+logs
+tests
+docs
+*.log
+*.md

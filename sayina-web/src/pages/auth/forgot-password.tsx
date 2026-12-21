@@ -3,6 +3,8 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useState } from 'react';
 
+const API = process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1';
+
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
   const [submitted, setSubmitted] = useState(false);
@@ -15,25 +17,20 @@ export default function ForgotPassword() {
     setError('');
 
     try {
-      const res = await fetch('/api/contact', {
+      const res = await fetch(`${API}/auth/forgot-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: email,
-          email,
-          subject: 'Password Reset Request',
-          message: `A password reset has been requested for account: ${email}\n\nPlease contact this user to assist with resetting their password.`,
-        }),
+        body: JSON.stringify({ email: email.trim() }),
       });
 
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const data = await res.json();
-        setError(data.error || 'Something went wrong. Please try again.');
+        setError(data.message || 'Something went wrong. Please try again.');
       } else {
         setSubmitted(true);
       }
     } catch {
-      setError('Network error. Please email us at info@sayina.co.za');
+      setError('Network error. Please try again or email info@sayina.co.za');
     } finally {
       setLoading(false);
     }
@@ -47,8 +44,6 @@ export default function ForgotPassword() {
       </Head>
 
       <div className="min-h-screen bg-gradient-to-b from-primary-50 to-white flex flex-col justify-center py-12 px-4 sm:px-6">
-
-        {/* Logo */}
         <div className="flex justify-center mb-8">
           <Link href="/" className="flex items-center gap-2">
             <Image src="/sayina-logo.png" alt="Sayina" width={48} height={48} className="rounded-full" />
@@ -59,25 +54,32 @@ export default function ForgotPassword() {
         <div className="sm:mx-auto sm:w-full sm:max-w-md">
           <h1 className="text-3xl font-bold text-center text-secondary-900 mb-1">Reset your password</h1>
           <p className="text-center text-sm text-secondary-600 mb-8">
-            Enter your email and we'll get you back in.
+            Enter your email and we will send you a 6-digit verification code.
           </p>
 
           <div className="bg-white rounded-2xl shadow-lg border border-secondary-100 p-8">
-
             {submitted ? (
-              <div className="text-center py-4">
-                <div className="w-14 h-14 bg-green-100 text-green-500 rounded-full flex items-center justify-center mx-auto mb-4">
+              <div className="text-center py-4 space-y-4">
+                <div className="w-14 h-14 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto">
                   <svg className="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
                   </svg>
                 </div>
-                <div className="text-green-700 font-semibold text-lg mb-2">Request Sent</div>
+                <div className="text-green-700 font-semibold text-lg">Check your email</div>
                 <p className="text-secondary-600 text-sm">
-                  Our team will contact <strong>{email}</strong> shortly to help you regain access to your account.
+                  If <strong>{email}</strong> is registered, a 6-digit password reset code has been sent to your inbox.
                 </p>
-                <Link href="/auth/login" className="mt-6 inline-block text-primary-500 hover:underline text-sm font-medium">
-                  Back to sign in
+                <Link
+                  href={`/auth/reset-password?email=${encodeURIComponent(email.trim())}`}
+                  className="inline-block w-full bg-[#D4A832] hover:bg-[#c49a28] text-[#1a1a1a] py-2.5 rounded-lg font-semibold text-sm transition-colors"
+                >
+                  Enter Reset Code
                 </Link>
+                <div>
+                  <Link href="/auth/login" className="text-sm text-secondary-500 hover:underline">
+                    Back to sign in
+                  </Link>
+                </div>
               </div>
             ) : (
               <>
@@ -100,32 +102,22 @@ export default function ForgotPassword() {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@example.co.za"
-                      className="w-full border border-secondary-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                      className="w-full border border-secondary-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#D4A832] focus:border-transparent"
                     />
                   </div>
 
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full bg-primary-500 text-white py-3 rounded-lg font-semibold hover:bg-primary-600 transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                    className="w-full bg-[#D4A832] hover:bg-[#c49a28] text-[#1a1a1a] py-3 rounded-lg font-semibold transition-colors disabled:opacity-60"
                   >
-                    {loading ? (
-                      <>
-                        <svg className="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24">
-                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
-                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
-                        </svg>
-                        Sending...
-                      </>
-                    ) : (
-                      'Send Reset Request'
-                    )}
+                    {loading ? 'Sending code...' : 'Send Reset Code'}
                   </button>
                 </form>
 
                 <div className="mt-6 text-center">
                   <Link href="/auth/login" className="text-sm text-secondary-500 hover:text-secondary-700">
-                    ← Back to sign in
+                    &larr; Back to sign in
                   </Link>
                 </div>
               </>

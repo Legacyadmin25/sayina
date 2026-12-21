@@ -48,3 +48,13 @@ coverage/
 # Temporary files
 *.tmp
 *.temp
+
+# Local tooling, worktrees & stray artifacts
+.claude/
+.clone/
+.vercel/
+sayina-web/.vercel/
+server/certificates/
+.env.test
+write_envelope.js
+*.new

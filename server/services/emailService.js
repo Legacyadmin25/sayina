@@ -1,4 +1,5 @@
 const nodemailer = require('nodemailer');
+const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
 const handlebars = require('handlebars');
@@ -84,10 +85,53 @@ const loadTemplate = (templateName) => {
  */
 const sendEmail = async (to, subject, html, attachments = []) => {
   try {
-    const transporter = createTransporter();
-    
     const fromName = process.env.EMAIL_FROM_NAME || 'Sayina';
-    const fromAddress = process.env.EMAIL_FROM_ADDRESS || process.env.EMAIL_USER || 'info@sayina.co.za';
+    const fromAddress = process.env.EMAIL_FROM_ADDRESS || process.env.EMAIL_USER || 'no-reply@sayina.co.za';
+    const fromHeader = process.env.EMAIL_FROM || `${fromName} <${fromAddress}>`;
+
+    // Prefer Resend HTTP API (required on Railway — outbound SMTP is blocked)
+    if (process.env.RESEND_API_KEY) {
+      const resendAttachments = (attachments || [])
+        .map((a) => {
+          if (!a) return null;
+          let contentBase64 = '';
+          if (Buffer.isBuffer(a.content)) {
+            contentBase64 = a.content.toString('base64');
+          } else if (a.path && fs.existsSync(a.path)) {
+            contentBase64 = fs.readFileSync(a.path).toString('base64');
+          } else if (a.content !== undefined && a.content !== null) {
+            contentBase64 = Buffer.from(String(a.content)).toString('base64');
+          }
+          if (!contentBase64) return null;
+          return {
+            filename: a.filename || (a.path ? path.basename(a.path) : 'attachment'),
+            content: contentBase64
+          };
+        })
+        .filter(Boolean);
+
+      const payload = {
+        from: fromHeader,
+        to: Array.isArray(to) ? to : [to],
+        subject,
+        html,
+        ...(resendAttachments.length > 0 && { attachments: resendAttachments })
+      };
+
+      const response = await axios.post('https://api.resend.com/emails', payload, {
+        headers: {
+          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+          'Content-Type': 'application/json'
+        },
+        timeout: 15000
+      });
+
+      console.log('Email sent via Resend:', response.data?.id);
+      return { success: true, messageId: response.data?.id };
+    }
+
+    // Fallback to SMTP (local development / non-Railway hosts)
+    const transporter = createTransporter();
     const mailOptions = {
       from: `"${fromName}" <${fromAddress}>`,
       to,
@@ -95,13 +139,13 @@ const sendEmail = async (to, subject, html, attachments = []) => {
       html,
       attachments
     };
-    
+
     const info = await transporter.sendMail(mailOptions);
-    console.log('Email sent:', info.messageId);
+    console.log('Email sent via SMTP:', info.messageId);
     return { success: true, messageId: info.messageId };
   } catch (error) {
-    console.error('Error sending email:', error);
-    return { success: false, error: error.message };
+    console.error('Error sending email:', error.response?.data || error.message);
+    return { success: false, error: error.response?.data?.message || error.message };
   }
 };
 
@@ -381,6 +425,43 @@ const sendSmsTopupConfirmationEmail = async (to, name, data) => {
   }
 };
 
+const sendNotificationEmail = async (to, name, data = {}) => {
+  try {
+    const branding = buildBrandingContext(data);
+    const title = data.title || 'Sayina Notification';
+    const message = data.message || '';
+    const actionUrl = data.actionUrl || data.action_url || process.env.APP_URL || process.env.CLIENT_URL || 'https://sayina.co.za';
+    const actionLabel = data.actionLabel || data.action_label || 'Open Sayina';
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
+        <div style="background-color: #1a1a1a; padding: 20px; text-align: center;">
+          <h2 style="color: #D4A832; margin: 0;">${branding.organizationName}</h2>
+        </div>
+        <div style="padding: 24px; background: #ffffff;">
+          <p style="color: #374151;">Hi ${name || 'there'},</p>
+          <h3 style="color: #111827; margin-top: 8px;">${title}</h3>
+          <p style="color: #4B5563; line-height: 1.5;">${message}</p>
+          ${actionUrl ? `
+            <p style="text-align: center; margin: 24px 0;">
+              <a href="${actionUrl}" style="background-color: #D4A832; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">
+                ${actionLabel}
+              </a>
+            </p>
+          ` : ''}
+        </div>
+        <div style="background-color: #f9fafb; padding: 14px; text-align: center; font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb;">
+          &copy; ${new Date().getFullYear()} Sayina — LegacyBit Technologies. All rights reserved.
+        </div>
+      </div>
+    `;
+
+    return await sendEmail(to, title, html);
+  } catch (error) {
+    console.error('Error sending notification email:', error);
+    return { success: false, error: error.message };
+  }
+};
+
 module.exports = {
   sendEmail,
   sendOtpEmail,
@@ -390,5 +471,6 @@ module.exports = {
   sendEnvelopeCompletedEmail,
   sendUserInvitationEmail,
   sendSubscriptionConfirmationEmail,
-  sendSmsTopupConfirmationEmail
+  sendSmsTopupConfirmationEmail,
+  sendNotificationEmail
 };

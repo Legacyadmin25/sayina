@@ -54,7 +54,7 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
   // Function to validate fields before proceeding
   const validateFields = () => {
     if (activeSigners.length > 0 && fields.length === 0) {
-      alert('Please add at least one field to the document.');
+      toast.error('Please add at least one field to the document.');
       return false;
     }
 
@@ -69,7 +69,7 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
 
     if (missingSigner !== undefined) {
       const name = data.signers[missingSigner]?.name || `Signer ${missingSigner + 1}`;
-      alert(`"${name}" has no fields assigned. Please place at least one field for every signer.`);
+      toast.error(`"${name}" has no fields assigned. Please place at least one field for every signer.`);
       return false;
     }
 
@@ -78,10 +78,10 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
 
   const handleFieldsChange = (updatedFields: Field[]) => {
     setFields(updatedFields);
-    // No toast here — fires on every drag/resize and is too noisy
   };
   
   const handleContinue = () => {
+    if (!validateFields()) return;
     try {
       onNext(fields);
     } catch (error) {
@@ -95,28 +95,6 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
       <CardHeader>
         <div className="flex items-center justify-between">
           <CardTitle className="text-xl font-semibold">Step 3: Position Fields</CardTitle>
-          <div className="flex items-center space-x-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleDetectFields}
-              disabled={isDetectingFields}
-            >
-              {isDetectingFields ? (
-                <>
-                  <div className="animate-spin rounded-full h-4 w-4 border-2 border-primary-500 border-t-transparent mr-2"></div>
-                  Detecting...
-                </>
-              ) : (
-                <>
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-1" viewBox="0 0 20 20" fill="currentColor">
-                    <path d="M5 4a1 1 0 00-2 0v7.268a2 2 0 000 3.464V16a1 1 0 102 0v-1.268a2 2 0 000-3.464V4zM11 4a1 1 0 10-2 0v1.268a2 2 0 000 3.464V16a1 1 0 102 0V8.732a2 2 0 000-3.464V4zM16 3a1 1 0 011 1v7.268a2 2 0 010 3.464V16a1 1 0 11-2 0v-1.268a2 2 0 010-3.464V4a1 1 0 011-1z" />
-                  </svg>
-                  Detect Fields with AI
-                </>
-              )}
-            </Button>
-          </div>
         </div>
       </CardHeader>
       <CardContent>
@@ -170,6 +148,7 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
               file={data.file}
               mode="builder"
               fields={fields}
+              signerId={activeSignerId}
               onFieldChange={handleFieldsChange}
             />
           ) : (
@@ -183,7 +162,11 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
           <Button variant="secondary" onClick={onBack}>
             Back
           </Button>
-          <Button onClick={handleContinue} disabled={fields.length === 0}>Review & Send
+          <Button
+            onClick={handleContinue}
+            disabled={activeSigners.length > 0 && fields.length === 0}
+          >
+            Review &amp; Send
           </Button>
         </div>
       </CardContent>

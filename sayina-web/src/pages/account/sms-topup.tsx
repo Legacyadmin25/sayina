@@ -1,72 +1,189 @@
 import Link from 'next/link';
+import { useRouter } from 'next/router';
+import { useState, useEffect, useCallback } from 'react';
+import { toast } from 'react-hot-toast';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
+import { submitPayfastCheckout } from '@/lib/payfast';
+import { isNativeApp } from '@/lib/capacitor';
 
-const bundles = [
-  { credits: 10, price: 'R25', priceNum: 25, popular: false },
-  { credits: 25, price: 'R55', priceNum: 55, popular: false },
-  { credits: 50, price: 'R100', priceNum: 100, popular: true },
-  { credits: 100, price: 'R180', priceNum: 180, popular: false },
-  { credits: 250, price: 'R400', priceNum: 400, popular: false },
-];
+const API = process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1';
 
-export default function SMSTopUpPage() {
+interface SmsBundle {
+  id: string;
+  name: string;
+  description: string | null;
+  price: number;
+  sms_credits: number;
+  currency: string;
+}
+
+function getToken() {
+  return typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+}
+
+export default function SmsTopupPage() {
+  const router = useRouter();
+  const [balance, setBalance] = useState<number>(0);
+  const [usedThisMonth, setUsedThisMonth] = useState<number>(0);
+  const [bundles, setBundles] = useState<SmsBundle[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [buyingId, setBuyingId] = useState<string | null>(null);
+  const [nativeApp, setNativeApp] = useState(false);
+
+  const loadData = useCallback(async () => {
+    const token = getToken();
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+    const headers = { Authorization: `Bearer ${token}` };
+    try {
+      const [balRes, plansRes] = await Promise.all([
+        fetch(`${API}/billing/sms-credits`, { headers }),
+        fetch(`${API}/billing/plans`, { headers }),
+      ]);
+      if (balRes.ok) {
+        const bJson = await balRes.json();
+        setBalance(Number(bJson.data?.balance ?? bJson.data?.sms_credits ?? 0));
+        setUsedThisMonth(Number(bJson.data?.used_this_month ?? bJson.data?.used_credits ?? 0));
+      }
+      if (plansRes.ok) {
+        const pJson = await plansRes.json();
+        setBundles(pJson.data?.sms_plans || []);
+      }
+    } catch (_) {}
+    finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setNativeApp(isNativeApp());
+    loadData();
+  }, [loadData]);
+
+  const handleBuyBundle = async (bundle: SmsBundle) => {
+    const token = getToken();
+    if (!token) {
+      router.push('/auth/login');
+      return;
+    }
+    setBuyingId(bundle.id);
+    try {
+      const res = await fetch(`${API}/billing/sms-credits/topup`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ plan_id: bundle.id }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Could not initiate SMS credit purchase');
+      }
+      if (data.data?.paymentUrl && data.data?.paymentData) {
+        submitPayfastCheckout(data.data.paymentUrl, data.data.paymentData);
+      } else {
+        throw new Error('Payment payload missing from server response');
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Purchase failed');
+      setBuyingId(null);
+    }
+  };
+
+  const paymentStatus = router.query.status;
+
   return (
-    <DashboardLayout title="SMS Top-Up" activePage="account">
-      <div className="mb-2">
-        <Link href="/account" className="text-sm text-gray-400 hover:text-gray-600">← Back to Settings</Link>
-      </div>
-
-      <div className="max-w-2xl">
-        {/* Plan notice */}
-        <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-4 mb-6 flex items-start gap-3">
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-yellow-500 mt-0.5 flex-shrink-0" viewBox="0 0 20 20" fill="currentColor">
-            <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
-          </svg>
-          <div>
-            <p className="font-semibold text-yellow-800 text-sm">SMS credits require Basic plan or above</p>
-            <p className="text-yellow-700 text-sm mt-0.5">
-              You are on the Starter plan.{' '}
-              <Link href="/account/subscription" className="underline font-medium">Upgrade your plan</Link>{' '}
-              to enable SMS OTP verification for signers.
-            </p>
-          </div>
-        </div>
-
-        <h2 className="font-semibold text-gray-900 mb-1">SMS Credit Bundles</h2>
-        <p className="text-sm text-gray-400 mb-4">Each SMS OTP verification uses 1 credit. Credits never expire.</p>
-
-        <div className="space-y-3">
-          {bundles.map(b => (
-            <div
-              key={b.credits}
-              className={`bg-white rounded-xl shadow-sm p-4 flex items-center justify-between border-2 ${
-                b.popular ? 'border-[#D4A832]' : 'border-transparent'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                {b.popular && (
-                  <span className="text-xs font-bold bg-[#D4A832] text-black px-2 py-0.5 rounded-full">Best Value</span>
-                )}
-                <div>
-                  <p className="font-semibold text-gray-900">{b.credits} SMS Credits</p>
-                  <p className="text-xs text-gray-400">{b.price} — R{(b.priceNum / b.credits).toFixed(2)}/credit</p>
-                </div>
-              </div>
-              <button
-                disabled
-                className="bg-gray-100 text-gray-400 font-semibold px-4 py-2 rounded-lg text-sm cursor-not-allowed"
-                title="Upgrade your plan to purchase SMS credits"
-              >
-                {b.price}
-              </button>
-            </div>
-          ))}
-        </div>
-
-        <p className="mt-4 text-xs text-gray-400">
-          Payments processed securely via PayFast. SMS delivered via BulkSMS South Africa.
+    <DashboardLayout title="Top Up SMS Credits" activePage="billing">
+      <div className="mb-6">
+        <Link href="/account/subscription" className="text-sm text-[#8A6D1B] hover:underline">
+          &larr; Back to Subscription &amp; Billing
+        </Link>
+        <p className="text-gray-500 text-sm mt-1">
+          Purchase one-time SMS OTP credit bundles for South African signer verification.
         </p>
       </div>
+
+      {paymentStatus === 'success' && (
+        <div className="mb-6 bg-green-50 border border-green-200 text-green-800 px-4 py-3 rounded-xl text-sm">
+          Payment received! Your SMS credits are being added to your balance.
+        </div>
+      )}
+      {paymentStatus === 'cancelled' && (
+        <div className="mb-6 bg-yellow-50 border border-yellow-200 text-yellow-800 px-4 py-3 rounded-xl text-sm">
+          SMS credit checkout was cancelled. No charges were made.
+        </div>
+      )}
+
+      {/* Current balance */}
+      <div className="bg-[#1a1a1a] text-white rounded-xl p-6 mb-8 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p className="text-xs text-[#D4A832] uppercase tracking-wider font-bold">Available Balance</p>
+          <p className="text-4xl font-bold mt-1">
+            {balance} <span className="text-lg font-normal text-gray-300">SMS credits</span>
+          </p>
+          <p className="text-xs text-gray-400 mt-1">{usedThisMonth} SMS credit(s) used this month</p>
+        </div>
+        <div className="w-12 h-12 rounded-xl bg-[#D4A832]/20 flex items-center justify-center">
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-[#D4A832]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+          </svg>
+        </div>
+      </div>
+
+      {/* Bundles */}
+      {loading ? (
+        <div className="py-10 text-center text-sm text-gray-500">Loading SMS bundles...</div>
+      ) : bundles.length === 0 ? (
+        <div className="bg-white rounded-xl p-6 border border-gray-100 text-sm text-gray-500">
+          No SMS bundles are currently available. Please contact support.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mb-8">
+          {bundles.map((bundle, idx) => {
+            const rands = Number(bundle.price) / 100;
+            const perSms = bundle.sms_credits > 0 ? rands / bundle.sms_credits : 0;
+            const popular = idx === 1;
+            return (
+              <div
+                key={bundle.id}
+                className={`bg-white rounded-xl p-6 shadow-sm border-2 flex flex-col ${
+                  popular ? 'border-[#D4A832]' : 'border-gray-100'
+                }`}
+              >
+                {popular && (
+                  <span className="self-start text-[11px] font-bold bg-[#D4A832]/15 text-[#8A6D1B] px-2.5 py-0.5 rounded-full mb-3">
+                    Best Value
+                  </span>
+                )}
+                <h3 className="text-xl font-bold text-gray-900">{bundle.sms_credits} SMS</h3>
+                <p className="text-xs text-gray-400 mt-0.5">R{perSms.toFixed(2)} per SMS</p>
+                <p className="text-3xl font-bold text-gray-900 mt-4 mb-2">R{rands.toFixed(0)}</p>
+                <p className="text-xs text-gray-500 mb-6 flex-1">{bundle.description || 'Never expires. Instant activation via PayFast.'}</p>
+                {nativeApp ? (
+                  <p className="text-xs text-center text-gray-500 bg-gray-50 rounded-lg p-2.5">
+                    SMS top-ups are managed via the web portal at sayina.co.za.
+                  </p>
+                ) : (
+                  <button
+                    onClick={() => handleBuyBundle(bundle)}
+                    disabled={buyingId === bundle.id}
+                    className="w-full py-2.5 rounded-lg text-sm font-semibold bg-[#D4A832] hover:bg-[#c49a28] text-[#1a1a1a] transition-colors disabled:opacity-50"
+                  >
+                    {buyingId === bundle.id ? 'Redirecting to PayFast...' : 'Buy with PayFast'}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <p className="text-xs text-gray-400 text-center">
+        Payments are processed securely in ZAR by PayFast. SMS OTP credits never expire.
+      </p>
     </DashboardLayout>
   );
 }

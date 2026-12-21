@@ -3,6 +3,7 @@ const { v4: uuidv4 } = require('uuid');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { db } = require('../config/db');
 const { ApiError } = require('../middleware/errorMiddleware');
@@ -347,8 +348,8 @@ const inviteUser = async (req, res, next) => {
       return next(new ApiError(400, 'Invalid role. Must be either user or org_admin'));
     }
 
-    // Generate temporary password
-    const tempPassword = Math.random().toString(36).slice(-8) + Math.random().toString(36).toUpperCase().slice(-4) + '!';
+    // Generate cryptographically secure temporary password
+    const tempPassword = crypto.randomBytes(12).toString('base64url') + 'A1!';
     
     // Hash password
     const salt = await bcrypt.genSalt(10);
@@ -397,8 +398,7 @@ const inviteUser = async (req, res, next) => {
           role,
           is_active: true,
           is_email_verified: false
-        },
-        temp_password: tempPassword
+        }
       }
     });
   } catch (error) {

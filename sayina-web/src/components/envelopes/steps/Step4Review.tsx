@@ -75,7 +75,7 @@ export default function Step4Review({ data, onBack, onSubmit }: Step4Props) {
                   <PDFViewer
                     file={data.file}
                     fields={data.fields}
-                    mode="signer"
+                    mode="preview"
                     watermark="PREVIEW"
                   />
                 ) : (

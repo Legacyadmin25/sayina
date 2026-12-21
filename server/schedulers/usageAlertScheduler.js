@@ -33,15 +33,18 @@ const scheduleUsageAlerts = () => {
   }
   
   // Also check once on server startup to catch any alerts that might have been missed
-  // during server downtime
-  setTimeout(async () => {
+  // during server downtime (unref so CLI/tests exit cleanly)
+  const startupTimer = setTimeout(async () => {
     try {
       logger.info('Running initial usage threshold check on server startup');
       await checkUsageThresholds();
     } catch (error) {
       logger.error('Error in initial usage threshold check:', error);
     }
-  }, 5000); // Wait 5 seconds after server start to allow other services to initialize
+  }, 5000);
+  if (typeof startupTimer.unref === 'function') {
+    startupTimer.unref();
+  }
 };
 
 module.exports = { scheduleUsageAlerts };

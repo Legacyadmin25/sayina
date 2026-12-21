@@ -1,5 +1,6 @@
 const { db } = require('../config/db');
 const { v4: uuidv4 } = require('uuid');
+const logger = require('../config/winston');
 
 /**
  * Log system event
@@ -345,6 +346,89 @@ const logApiAccess = async (data) => {
   }
 };
 
+/**
+ * Log security event (winston + best-effort system_logs insert)
+ * @param {Object} data - Security event data
+ * @returns {Promise<string|null>} - Log ID or null
+ */
+const logSecurityEvent = async (data = {}) => {
+  const {
+    user_id = null,
+    event_type = 'security_event',
+    ip_address = null,
+    user_agent = null,
+    metadata = {}
+  } = data;
+
+  logger.warn({
+    category: 'security',
+    event_type,
+    user_id,
+    ip_address,
+    user_agent,
+    metadata
+  });
+
+  try {
+    const [logId] = await db('system_logs').insert({
+      id: uuidv4(),
+      user_id,
+      action: `security:${event_type}`,
+      metadata: JSON.stringify(metadata),
+      ip_address,
+      user_agent
+    }).returning('id');
+    return logId?.id ?? logId;
+  } catch (error) {
+    // Best-effort only — never crash caller on logging failure
+    return null;
+  }
+};
+
+/**
+ * Log API event (winston + best-effort system_logs insert)
+ * @param {Object} data - API event data
+ * @returns {Promise<string|null>} - Log ID or null
+ */
+const logApiEvent = async (data = {}) => {
+  const {
+    user_id = null,
+    event_type = 'api_event',
+    endpoint = null,
+    method = null,
+    status_code = null,
+    ip_address = null,
+    user_agent = null,
+    metadata = {}
+  } = data;
+
+  logger.info({
+    category: 'api',
+    event_type,
+    user_id,
+    endpoint,
+    method,
+    status_code,
+    ip_address,
+    metadata
+  });
+
+  try {
+    const [logId] = await db('system_logs').insert({
+      id: uuidv4(),
+      user_id,
+      action: `api:${event_type}`,
+      metadata: JSON.stringify({ ...metadata, endpoint, method, status_code }),
+      ip_address,
+      user_agent
+    }).returning('id');
+    return logId?.id ?? logId;
+  } catch (error) {
+    // Best-effort only — never crash caller on logging failure
+    return null;
+  }
+};
+
 module.exports = {
   logSystemEvent,
   logAuthEvent,
@@ -353,5 +437,7 @@ module.exports = {
   logEnvelopeEvent,
   logDocumentEvent,
   logSignerEvent,
-  logApiAccess
+  logApiAccess,
+  logSecurityEvent,
+  logApiEvent
 };

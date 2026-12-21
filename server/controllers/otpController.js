@@ -162,7 +162,7 @@ const sendSigningOTP = async (req, res, next) => {
     // Validate signer and envelope
     const signer = await db('signers')
       .where({ id: signer_id, envelope_id })
-      .select('id', 'email', 'status')
+      .select('id', 'email', 'phone', 'status')
       .first();
 
     if (!signer) {
@@ -172,6 +172,21 @@ const sendSigningOTP = async (req, res, next) => {
     // Check if signer is in the correct status
     if (signer.status !== 'current') {
       return next(new ApiError(400, 'Signer is not currently active for signing'));
+    }
+
+    // Derive authoritative destination from DB signer record (prevent OTP hijack / credit drain)
+    const targetDestination = method === 'email' ? signer.email : signer.phone;
+    if (!targetDestination) {
+      return next(new ApiError(400, `No ${method} address on file for this signer`));
+    }
+
+    if (destination) {
+      const matches = method === 'email'
+        ? String(destination).trim().toLowerCase() === String(targetDestination).trim().toLowerCase()
+        : String(destination).replace(/\D/g, '') === String(targetDestination).replace(/\D/g, '');
+      if (!matches) {
+        return next(new ApiError(400, 'Destination does not match signer record'));
+      }
     }
 
     // Check envelope status
@@ -188,20 +203,23 @@ const sendSigningOTP = async (req, res, next) => {
       return next(new ApiError(400, 'Envelope is not available for signing'));
     }
 
+    const envelopeOrgId = envelope.orgId ?? envelope.org_id;
+
     // Check if organization has SMS credits for SMS method
     if (method === 'sms') {
       const organization = await db('organizations')
-        .where({ id: envelope.org_id })
+        .where({ id: envelopeOrgId })
         .select('sms_credits')
         .first();
 
-      if (organization.sms_credits <= 0) {
+      const smsCredits = organization?.smsCredits ?? organization?.sms_credits ?? 0;
+      if (smsCredits <= 0) {
         return next(new ApiError(400, 'The organization does not have enough SMS credits'));
       }
     }
 
-    // Generate and send OTP
-    const result = await generateSigningOTP(signer_id, envelope_id, method, destination);
+    // Generate and send OTP to authoritative DB destination
+    const result = await generateSigningOTP(signer_id, envelope_id, method, targetDestination);
 
     if (!result.success) {
       return next(new ApiError(500, result.message));
