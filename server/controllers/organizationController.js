@@ -611,21 +611,6 @@ const checkWatermarkRequirement = async (req, res, next) => {
     // If no active subscription or plan doesn't include watermark removal, watermark is required
     const requiresWatermark = !subscription || !subscription.remove_watermark;
 
-    // Log the watermark check for audit purposes
-    await db('audit_trail').insert({
-      action: 'WATERMARK_CHECK',
-      user_id: null,
-      org_id: id,
-      resource_type: 'organization',
-      resource_id: id,
-      details: JSON.stringify({
-        requiresWatermark,
-        subscriptionActive: !!subscription,
-        watermarkRemoved: subscription ? subscription.remove_watermark : false
-      }),
-      ip_address: req.ip || req.headers['x-forwarded-for'] || 'unknown'
-    });
-
     res.status(200).json({
       requiresWatermark
     });
