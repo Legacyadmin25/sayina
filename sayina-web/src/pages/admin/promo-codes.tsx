@@ -26,6 +26,7 @@ interface Plan {
   id: string;
   name: string;
   price: number;
+  is_custom?: boolean;
 }
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1';
@@ -202,7 +203,11 @@ export default function AdminPromoCodes() {
                 >
                   <option value="">Select a plan…</option>
                   {plans.map(p => (
-                    <option key={p.id} value={p.id}>{p.name} (R{(p.price / 100).toFixed(0)}/mo)</option>
+                    <option key={p.id} value={p.id}>
+                      {p.is_custom || (p.price === 0 && p.name === 'Enterprise')
+                        ? `${p.name} (Custom)`
+                        : `${p.name} (R${(p.price / 100).toFixed(0)}/mo)`}
+                    </option>
                   ))}
                 </select>
               )}

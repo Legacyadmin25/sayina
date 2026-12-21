@@ -46,6 +46,32 @@ export function DashboardLayout({ children, title = 'Dashboard', activePage }: D
     setGreeting(hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening');
 
     const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1';
+
+    // Sync live role & profile name from backend so admin promotions unlock immediately on refresh
+    fetch(`${apiBase}/auth/profile`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const liveUser = data?.data?.user;
+        if (!liveUser) return;
+        const liveRole = liveUser.role || '';
+        if (liveRole) {
+          localStorage.setItem('sayina_user_role', liveRole);
+          setIsAdmin(liveRole === 'admin');
+        }
+        if (!storedName && (liveUser.first_name || liveUser.last_name)) {
+          const fullName = `${liveUser.first_name || ''} ${liveUser.last_name || ''}`.trim();
+          if (fullName) {
+            localStorage.setItem('sayina_user_name', fullName);
+            setUserName(fullName);
+            const parts = fullName.split(' ');
+            setUserInitials(parts.length >= 2 ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase() : fullName.slice(0, 2).toUpperCase());
+          }
+        }
+      })
+      .catch(() => {});
+
     fetch(`${apiBase}/billing/subscription`, {
       headers: { Authorization: `Bearer ${token}` },
     })
