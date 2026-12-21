@@ -10,7 +10,7 @@ const crypto = require('crypto');
 const { PDFDocument } = require('pdf-lib');
 const axios = require('axios');
 const { buildKey, uploadBuffer, getFileBuffer } = require('../services/storageService');
-const { sendEmail } = require('../services/emailService');
+const { sendEmail, renderBrandedEmail, escapeHtml } = require('../services/emailService');
 const { stampSignedDocument, generateCertificateOfCompletion } = require('../services/pdfSigningService');
 
 /**
@@ -697,21 +697,22 @@ const sendEnvelope = async (req, res, next) => {
         await sendEmail(
           signer.email,
           `Please sign: "${envelope.name}"`,
-          `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
-            <div style="background-color:#1a1a1a;padding:20px;text-align:center;border-radius:8px 8px 0 0;">
-              <h2 style="color:#D4A832;margin:0;">Document Signature Request</h2>
-            </div>
-            <div style="padding:24px;border:1px solid #e5e7eb;border-top:none;">
-              <p>Hi ${signerName},</p>
-              <p><strong>${organization?.name || 'Sayina'}</strong> has invited you to review and sign: <strong>${envelope.name}</strong></p>
-              ${envelope.message ? `<p style="color:#4b5563;">${envelope.message}</p>` : ''}
-              <p style="margin:24px 0;text-align:center;">
-                <a href="${signingUrl}" style="background:#D4A832;color:#fff;padding:12px 24px;text-decoration:none;border-radius:6px;font-weight:bold;display:inline-block;">Review &amp; Sign Document</a>
-              </p>
-              <p style="color:#666;font-size:13px;">Or copy this link into your browser:<br>${signingUrl}</p>
-              <p style="color:#666;font-size:13px;">This signing link is unique to you and expires in ${expiryDays} days.</p>
-            </div>
-          </div>`
+          renderBrandedEmail({
+            eyebrow: 'SIGNATURE REQUEST',
+            title: 'Please review and sign this document',
+            recipientName: signerName,
+            introHtml: `<strong>${escapeHtml(organization?.name || 'Sayina')}</strong> has invited you to review and electronically sign the document below.`,
+            details: [
+              { label: 'Document', value: envelope.name },
+              { label: 'Sent By', value: organization?.name || 'Sayina' },
+              { label: 'Expires In', value: `${expiryDays} days` },
+            ],
+            message: envelope.message || '',
+            ctaLabel: 'Review & Sign Document',
+            ctaUrl: signingUrl,
+            fallbackUrl: signingUrl,
+            footnote: 'This signing link is unique to you and should not be shared with anyone else.',
+          })
         );
       } catch (emailErr) {
         console.error(`Email failed for ${signer.email}:`, emailErr.message);
@@ -1134,7 +1135,14 @@ const submitWizard = (req, res, next) => {
 
       // ── Generate signing tokens + send emails ──────────────────────────────
       const signingUrls = [];
-      const baseClientUrl = process.env.APP_URL || process.env.CLIENT_URL || 'http://localhost:3000';
+      const baseClientUrl = process.env.APP_URL || process.env.CLIENT_URL || 'https://sayina.co.za';
+      const wizardOrg = await db('organizations').where({ id: orgId }).select('name').first().catch(() => null);
+      const wizardSender = req.user
+        ? (`${req.user.first_name || ''} ${req.user.last_name || ''}`.trim() || req.user.email || '')
+        : '';
+      const sentByLabel = wizardOrg?.name
+        ? (wizardSender ? `${wizardSender} (${wizardOrg.name})` : wizardOrg.name)
+        : (wizardSender || 'Sayina');
       for (const signer of Object.values(signerMap)) {
         if (signer.role === 'cc' || signer.role === 'viewer') continue;
 
@@ -1170,28 +1178,21 @@ const submitWizard = (req, res, next) => {
           await sendEmail(
             signer.email,
             `Please sign: "${origName}"`,
-            `
-              <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
-                <div style="background-color:#1a1a1a;padding:20px;text-align:center;border-radius:8px 8px 0 0;">
-                  <h2 style="color:#D4A832;margin:0;">Document Signature Request</h2>
-                </div>
-                <div style="padding:24px;border:1px solid #e5e7eb;border-top:none;">
-                  <p>Hi ${signer.name},</p>
-                  <p>You have been invited to review and sign the document: <strong>${origName}</strong></p>
-                  <p style="margin:24px 0;text-align:center;">
-                    <a href="${signingUrl}"
-                       style="background:#D4A832;color:#fff;padding:12px 24px;text-decoration:none;border-radius:6px;font-weight:bold;display:inline-block;">
-                      Review &amp; Sign Document
-                    </a>
-                  </p>
-                  <p style="color:#666;font-size:13px;">Or copy this link into your browser:<br>${signingUrl}</p>
-                  <p style="color:#666;font-size:13px;">This signing link is unique to you and should not be shared. It expires in 30 days.</p>
-                </div>
-                <div style="background-color:#f8f9fa;padding:15px;text-align:center;font-size:12px;color:#666;border-top:1px solid #eee;">
-                  <p>&copy; ${new Date().getFullYear()} Sayina. All rights reserved.</p>
-                  <p>Powered by <strong>Sayina</strong> E-Signature Service</p>
-                </div>
-              </div>`
+            renderBrandedEmail({
+              eyebrow: 'SIGNATURE REQUEST',
+              title: 'Please review and sign this document',
+              recipientName: signer.name,
+              introHtml: `<strong>${escapeHtml(sentByLabel)}</strong> has invited you to review and electronically sign the document below.`,
+              details: [
+                { label: 'Document', value: origName },
+                { label: 'Sent By', value: sentByLabel },
+                { label: 'Expires In', value: '30 days' },
+              ],
+              ctaLabel: 'Review & Sign Document',
+              ctaUrl: signingUrl,
+              fallbackUrl: signingUrl,
+              footnote: 'This signing link is unique to you and should not be shared with anyone else.',
+            })
           );
         } catch (emailErr) {
           console.error(`Email failed for ${signer.email}:`, emailErr.message);
@@ -1585,13 +1586,17 @@ const signEnvelopeWithToken = async (req, res, next) => {
             await sendEmail(
               cc.email,
               `Copied on: "${envelope.name}"`,
-              `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
-                <div style="background:#1a1a1a;padding:18px;text-align:center;"><h2 style="color:#D4A832;margin:0;">Sayina Notification</h2></div>
-                <div style="padding:20px;border:1px solid #e5e7eb;border-top:none;">
-                  <p>Hi ${ccName},</p>
-                  <p><strong>${signerName}</strong> has signed "<strong>${envelope.name}</strong>". You will receive the final completed copy once all recipients have signed.</p>
-                </div>
-              </div>`
+              renderBrandedEmail({
+                eyebrow: 'SIGNING UPDATE',
+                title: 'Document signing in progress',
+                recipientName: ccName,
+                introHtml: `<strong>${escapeHtml(signerName)}</strong> has signed &ldquo;<strong>${escapeHtml(envelope.name)}</strong>&rdquo;. You will receive the final completed copy and Certificate of Completion once all recipients have signed.`,
+                details: [
+                  { label: 'Document', value: envelope.name },
+                  { label: 'Latest Signer', value: signerName },
+                  { label: 'Status', value: 'In Progress' },
+                ],
+              })
             );
           } catch (_) {}
         }
@@ -1746,20 +1751,21 @@ const signEnvelopeWithToken = async (req, res, next) => {
           await sendEmail(
             email,
             `Completed: "${envelope.name}"`,
-            `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
-              <div style="background:#1a1a1a;padding:20px;text-align:center;border-radius:8px 8px 0 0;">
-                <h2 style="color:#D4A832;margin:0;">Document Completed</h2>
-              </div>
-              <div style="padding:24px;border:1px solid #e5e7eb;border-top:none;">
-                <p>Hi ${name},</p>
-                <p>All parties have completed signing "<strong>${envelope.name}</strong>".</p>
-                <p>The signed document and Certificate of Completion are attached to this email.</p>
-                ${signedHash ? `<p style="font-size:12px;color:#6b7280;word-break:break-all;"><strong>SHA-256 Verification Hash:</strong> ${signedHash}</p>` : ''}
-                <p style="text-align:center;margin:20px 0;">
-                  <a href="${baseClientUrl}/envelopes/${envelope.id}" style="background:#D4A832;color:#fff;padding:10px 20px;text-decoration:none;border-radius:6px;font-weight:bold;display:inline-block;">View in Sayina</a>
-                </p>
-              </div>
-            </div>`,
+            renderBrandedEmail({
+              eyebrow: 'DOCUMENT COMPLETED',
+              title: 'All parties have signed',
+              recipientName: name,
+              introText: 'All required signatures have been collected. Your signed PDF and Certificate of Completion are attached to this email for your records.',
+              details: [
+                { label: 'Document', value: envelope.name },
+                { label: 'Status', value: 'Completed' },
+                ...(signedHash ? [{ label: 'SHA-256 Hash', value: signedHash }] : []),
+              ],
+              ctaLabel: 'View in Sayina',
+              ctaUrl: `${baseClientUrl}/envelopes/${envelope.id}`,
+              fallbackUrl: `${baseClientUrl}/envelopes/${envelope.id}`,
+              footnote: 'Retain the attached Certificate of Completion for audit and ECT Act verification purposes.',
+            }),
             attachments
           );
         } catch (emailErr) {

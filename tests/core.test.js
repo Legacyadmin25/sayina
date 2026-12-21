@@ -28,7 +28,8 @@ const {
   getFileBuffer,
   deleteFile,
 } = require('../server/services/storageService');
-const { generateOTP } = require('../server/services/otpService');
+const { generateOTP, formatPhoneNumber } = require('../server/services/otpService');
+const { renderBrandedEmail } = require('../server/services/emailService');
 
 afterAll(async () => {
   try {
@@ -205,12 +206,38 @@ describe('Storage Service', () => {
   });
 });
 
-describe('OTP Generation', () => {
+describe('OTP Generation & Phone Normalization', () => {
   test('generates 6-digit numeric strings using crypto.randomInt', () => {
     for (let i = 0; i < 50; i++) {
       const otp = generateOTP(6);
       expect(otp).toMatch(/^\d{6}$/);
     }
+  });
+
+  test('normalizes South African 9-digit, 10-digit, and E.164 phone numbers', () => {
+    expect(formatPhoneNumber('789809050')).toBe('+27789809050');
+    expect(formatPhoneNumber('078 980 9050')).toBe('+27789809050');
+    expect(formatPhoneNumber('+27789809050')).toBe('+27789809050');
+    expect(formatPhoneNumber('27789809050')).toBe('+27789809050');
+  });
+});
+
+describe('Branded Email Renderer', () => {
+  test('renders Outlook-safe table CTA, Sayina logo, and escapes HTML', () => {
+    const html = renderBrandedEmail({
+      eyebrow: 'SIGNATURE REQUEST',
+      title: 'Please review <script>alert(1)</script>',
+      recipientName: 'Jacques',
+      details: [{ label: 'Document', value: 'Joining Form.pdf' }],
+      ctaLabel: 'Review & Sign Document',
+      ctaUrl: 'https://sayina.co.za/sign/abc-123',
+      fallbackUrl: 'https://sayina.co.za/sign/abc-123',
+    });
+    expect(html).toContain('bgcolor="#D4A832"');
+    expect(html).toContain('/sayina-logo.png');
+    expect(html).toContain('Joining Form.pdf');
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&lt;script&gt;');
   });
 });
 
@@ -234,5 +261,15 @@ describe('Express API Security Posture', () => {
     const res = await request(app).post('/api/v1/auth/verify-otp').send({});
     expect(res.status).toBe(400);
     expect(res.body.success).toBe(false);
+  });
+
+  test('POST /api/v1/otp/signing/send does not require destination in body', async () => {
+    const res = await request(app)
+      .post('/api/v1/otp/signing/send')
+      .send({ method: 'sms', signer_id: 'not-a-uuid', envelope_id: 'not-a-uuid' });
+    expect(res.status).toBe(400);
+    const messages = (res.body.errors || []).map((e) => e.msg);
+    expect(messages).not.toContain('Destination is required');
+    expect(messages).toContain('Invalid signer ID format');
   });
 });

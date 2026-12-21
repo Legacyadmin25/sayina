@@ -52,7 +52,7 @@ router.post(
   otpLimiter,
   [
     body('method').isIn(['sms', 'email']).withMessage('Method must be either sms or email'),
-    body('destination').notEmpty().withMessage('Destination is required'),
+    body('destination').optional({ values: 'falsy' }).isString().withMessage('Destination must be a string'),
     body('signer_id').isUUID().withMessage('Invalid signer ID format'),
     body('envelope_id').isUUID().withMessage('Invalid envelope ID format'),
     validationErrorHandler

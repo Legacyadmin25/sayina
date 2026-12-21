@@ -3,7 +3,7 @@ const { v4: uuidv4 } = require('uuid');
 const crypto = require('crypto');
 const { db } = require('../config/db');
 const { ApiError } = require('../middleware/errorMiddleware');
-const { sendSigningInvitation } = require('../services/emailService');
+const { sendEmail, renderBrandedEmail, escapeHtml } = require('../services/emailService');
 const { generateSigningUrl } = require('../services/documentService');
 
 /**
@@ -402,20 +402,21 @@ const sendReminder = async (req, res, next) => {
     await sendEmail(
       signer.email,
       `Reminder: Please sign "${signer.envelope_name}"`,
-      `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
-        <div style="background:#1a1a1a;padding:20px;text-align:center;border-radius:8px 8px 0 0;">
-          <h2 style="color:#D4A832;margin:0;">Reminder: Signature Requested</h2>
-        </div>
-        <div style="padding:24px;border:1px solid #e5e7eb;border-top:none;">
-          <p>Hi ${signerName},</p>
-          <p><strong>${organization?.name || 'Sayina'}</strong> is waiting for your signature on "<strong>${signer.envelope_name}</strong>".</p>
-          ${custom_message ? `<p style="color:#374151;background:#f9fafb;padding:12px;border-left:3px solid #D4A832;">${custom_message}</p>` : ''}
-          <p style="text-align:center;margin:24px 0;">
-            <a href="${signingUrl}" style="background:#D4A832;color:#fff;padding:12px 24px;text-decoration:none;border-radius:6px;font-weight:bold;display:inline-block;">Review &amp; Sign Document</a>
-          </p>
-          <p style="color:#666;font-size:13px;">Or copy this link into your browser:<br>${signingUrl}</p>
-        </div>
-      </div>`
+      renderBrandedEmail({
+        eyebrow: 'SIGNATURE REMINDER',
+        title: 'Reminder: Your signature is requested',
+        recipientName: signerName,
+        introHtml: `<strong>${escapeHtml(organization?.name || 'Sayina')}</strong> is still waiting for your signature on the document below.`,
+        details: [
+          { label: 'Document', value: signer.envelope_name },
+          { label: 'Sent By', value: organization?.name || 'Sayina' },
+        ],
+        message: custom_message || '',
+        ctaLabel: 'Review & Sign Document',
+        ctaUrl: signingUrl,
+        fallbackUrl: signingUrl,
+        footnote: 'This signing link is unique to you and should not be shared with anyone else.',
+      })
     );
 
     // Log reminder

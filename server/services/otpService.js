@@ -3,7 +3,23 @@ const crypto = require('crypto');
 const nodemailer = require('nodemailer');
 const { redisClient, storeOTP, getOTP, verifyOTP } = require('../config/redis');
 const { db } = require('../config/db');
+const { renderBrandedEmail } = require('./emailService');
 require('dotenv').config();
+
+/**
+ * Normalize a phone number (especially South African 9-digit/10-digit formats) to E.164.
+ */
+const formatPhoneNumber = (phone) => {
+  const raw = String(phone || '').trim();
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return '';
+  if (raw.startsWith('+')) return `+${digits}`;
+  if (digits.startsWith('00')) return `+${digits.slice(2)}`;
+  if (digits.startsWith('27') && digits.length === 11) return `+${digits}`;
+  if (digits.startsWith('0') && digits.length === 10) return `+27${digits.slice(1)}`;
+  if (digits.length === 9 && /^[6-8]/.test(digits)) return `+27${digits}`;
+  return `+${digits}`;
+};
 
 /**
  * Generate a random OTP of specified length
@@ -29,12 +45,8 @@ const generateOTP = (length = 6) => {
  */
 const sendSMSOTP = async (phone, otp) => {
   try {
-    // Format phone number to international format if needed
-    let formattedPhone = phone;
-    if (!phone.startsWith('+')) {
-      // Assume South African number if no country code
-      formattedPhone = phone.startsWith('0') ? `+27${phone.substring(1)}` : `+${phone}`;
-    }
+    // Format phone number to international E.164 format (handles SA 9-digit & 10-digit inputs)
+    const formattedPhone = formatPhoneNumber(phone);
 
     // Create auth credentials
     const username = process.env.BULKSMS_USERNAME;
@@ -78,26 +90,16 @@ const sendSMSOTP = async (phone, otp) => {
 };
 
 /**
- * Build the OTP email HTML body (shared between Resend and nodemailer)
+ * Build the OTP email HTML body using the Outlook-bulletproof branded renderer
  */
-const buildOTPEmailHTML = (otp, firstName) => `
-  <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 5px;">
-    <div style="text-align: center; margin-bottom: 20px;">
-      <h2 style="color: #3B82F6;">Sayina E-Signature Service</h2>
-    </div>
-    <p>Hello ${firstName || 'there'},</p>
-    <p>Your verification code for Sayina is:</p>
-    <div style="background-color: #f8f9fa; padding: 15px; text-align: center; font-size: 24px; font-weight: bold; letter-spacing: 5px; margin: 20px 0; border-radius: 5px;">
-      ${otp}
-    </div>
-    <p>This code is valid for ${process.env.OTP_EXPIRY_MINUTES || 10} minutes.</p>
-    <p>If you didn't request this code, please ignore this email.</p>
-    <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #e0e0e0; font-size: 12px; color: #666;">
-      <p>This is an automated message, please do not reply to this email.</p>
-      <p>&copy; ${new Date().getFullYear()} Sayina. All rights reserved.</p>
-    </div>
-  </div>
-`;
+const buildOTPEmailHTML = (otp, firstName) => renderBrandedEmail({
+  eyebrow: 'VERIFICATION CODE',
+  title: 'Your Sayina verification code',
+  recipientName: firstName || 'there',
+  introText: 'Enter the 6-digit security code below to verify your identity.',
+  otpCode: otp,
+  footnote: `This code expires in ${process.env.OTP_EXPIRY_MINUTES || 10} minutes. If you did not request this code, you can safely ignore this email.`,
+});
 
 /**
  * Send OTP via email.
@@ -462,6 +464,7 @@ const verifySigningOTP = async (signerId, envelopeId, otp) => {
 
 module.exports = {
   generateOTP,
+  formatPhoneNumber,
   sendSMSOTP,
   sendEmailOTP,
   generateAndStoreOTP,

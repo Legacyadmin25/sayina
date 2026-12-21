@@ -425,6 +425,208 @@ const sendSmsTopupConfirmationEmail = async (to, name, data) => {
   }
 };
 
+const escapeHtml = (value) => String(value ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
+
+/**
+ * Render an Outlook-Desktop / Gmail / Apple-Mail bulletproof branded Sayina email.
+ * Uses table-based layout, explicit bgcolor attributes, and MSO-safe buttons.
+ */
+const renderBrandedEmail = ({
+  eyebrow = 'SAYINA E-SIGNATURE',
+  title = '',
+  recipientName = '',
+  introText = '',
+  introHtml = '',
+  details = [],
+  message = '',
+  otpCode = '',
+  ctaLabel = '',
+  ctaUrl = '',
+  fallbackUrl = '',
+  footnote = '',
+  organizationName = 'Sayina',
+} = {}) => {
+  const year = new Date().getFullYear();
+  const safeEyebrow = escapeHtml(eyebrow);
+  const safeTitle = escapeHtml(title);
+  const safeRecipient = escapeHtml(recipientName || 'there');
+  const safeOrg = escapeHtml(organizationName || 'Sayina');
+  const logoBase = (process.env.ASSET_BASE_URL || process.env.APP_URL || process.env.CLIENT_URL || 'https://sayina.co.za').replace(/\/$/, '');
+  const logoUrl = `${logoBase}/sayina-logo.png`;
+
+  const introBlock = introHtml
+    ? `<p style="margin:0 0 18px 0;font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif;font-size:15px;line-height:1.6;color:#374151;">${introHtml}</p>`
+    : introText
+      ? `<p style="margin:0 0 18px 0;font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif;font-size:15px;line-height:1.6;color:#374151;">${escapeHtml(introText)}</p>`
+      : '';
+
+  const filteredDetails = Array.isArray(details)
+    ? details.filter((d) => d && d.label && d.value !== undefined && d.value !== null && String(d.value).trim() !== '')
+    : [];
+
+  const detailsBlock = filteredDetails.length > 0
+    ? `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 22px 0;background-color:#F9FAFB;border:1px solid #E5E7EB;border-left:3px solid #D4A832;border-collapse:collapse;">
+        ${filteredDetails.map((row, idx) => `
+          <tr>
+            <td style="padding:${idx === 0 ? '14px' : '6px'} 16px ${idx === filteredDetails.length - 1 ? '14px' : '6px'} 16px;font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;color:#6B7280;width:120px;vertical-align:top;">
+              ${escapeHtml(row.label)}
+            </td>
+            <td style="padding:${idx === 0 ? '14px' : '6px'} 16px ${idx === filteredDetails.length - 1 ? '14px' : '6px'} 0;font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif;font-size:14px;color:#111827;word-break:break-word;vertical-align:top;">
+              ${escapeHtml(row.value)}
+            </td>
+          </tr>
+        `).join('')}
+      </table>
+    `
+    : '';
+
+  const messageBlock = message
+    ? `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 22px 0;background-color:#FFFBEB;border:1px solid #FDE68A;border-collapse:collapse;">
+        <tr>
+          <td style="padding:14px 16px;font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif;font-size:14px;line-height:1.55;color:#374151;">
+            <strong style="color:#92400E;">Message from sender:</strong><br/>
+            ${escapeHtml(message)}
+          </td>
+        </tr>
+      </table>
+    `
+    : '';
+
+  const otpBlock = otpCode
+    ? `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px 0;border-collapse:collapse;">
+        <tr>
+          <td align="center" bgcolor="#F9FAFB" style="padding:20px 16px;background-color:#F9FAFB;border:1px dashed #D4A832;border-radius:6px;">
+            <span style="font-family:'Courier New',Courier,monospace;font-size:32px;font-weight:700;letter-spacing:8px;color:#141414;">${escapeHtml(otpCode)}</span>
+          </td>
+        </tr>
+      </table>
+    `
+    : '';
+
+  const ctaBlock = (ctaLabel && ctaUrl)
+    ? `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 24px 0;border-collapse:collapse;">
+        <tr>
+          <td align="center">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">
+              <tr>
+                <td align="center" bgcolor="#D4A832" style="background-color:#D4A832;border-radius:6px;padding:14px 32px;">
+                  <a href="${escapeHtml(ctaUrl)}" target="_blank" style="font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif;font-size:15px;font-weight:700;color:#141414 !important;text-decoration:none !important;display:inline-block;line-height:1.2;">
+                    <span style="color:#141414;text-decoration:none;">${escapeHtml(ctaLabel)}</span>
+                  </a>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+    `
+    : '';
+
+  const fallbackBlock = fallbackUrl
+    ? `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px 0;border-top:1px solid #E5E7EB;border-collapse:collapse;">
+        <tr>
+          <td style="padding-top:16px;font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif;font-size:12px;line-height:1.55;color:#6B7280;">
+            Having trouble with the button? Copy and paste this secure link into your browser:<br/>
+            <a href="${escapeHtml(fallbackUrl)}" style="color:#92400E;word-break:break-all;text-decoration:underline;">${escapeHtml(fallbackUrl)}</a>
+          </td>
+        </tr>
+      </table>
+    `
+    : '';
+
+  const footnoteBlock = footnote
+    ? `<p style="margin:0;font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif;font-size:12px;line-height:1.55;color:#6B7280;">${escapeHtml(footnote)}</p>`
+    : '';
+
+  return `<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <title>${safeTitle || safeOrg}</title>
+  <!--[if mso]>
+  <xml>
+    <o:OfficeDocumentSettings>
+      <o:AllowPNG/>
+      <o:PixelsPerInch>96</o:PixelsPerInch>
+    </o:OfficeDocumentSettings>
+  </xml>
+  <![endif]-->
+</head>
+<body style="margin:0;padding:0;background-color:#F3F4F6;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F3F4F6" style="background-color:#F3F4F6;width:100%;border-collapse:collapse;">
+    <tr>
+      <td align="center" style="padding:28px 16px;">
+        <!--[if mso]>
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" align="center"><tr><td>
+        <![endif]-->
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%;background-color:#FFFFFF;border:1px solid #E5E7EB;border-collapse:collapse;">
+          <!-- Charcoal Brand Header -->
+          <tr>
+            <td align="left" bgcolor="#141414" style="background-color:#141414;padding:22px 32px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+                <tr>
+                  <td valign="middle">
+                    <img src="${escapeHtml(logoUrl)}" alt="SAYINA" height="36" style="height:36px;width:auto;display:block;border:0;color:#D4A832;font-family:'Segoe UI',Arial,sans-serif;font-size:20px;font-weight:700;letter-spacing:2px;" />
+                  </td>
+                  <td align="right" valign="middle" style="font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif;font-size:11px;font-weight:700;letter-spacing:1.4px;color:#D4A832;text-transform:uppercase;">
+                    ${safeEyebrow}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <!-- Gold Accent Divider -->
+          <tr>
+            <td bgcolor="#D4A832" height="3" style="background-color:#D4A832;height:3px;font-size:1px;line-height:1px;">&nbsp;</td>
+          </tr>
+          <!-- Body Content -->
+          <tr>
+            <td style="padding:32px 36px;background-color:#FFFFFF;">
+              ${safeTitle ? `<h1 style="margin:0 0 18px 0;font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif;font-size:22px;font-weight:700;line-height:1.3;color:#111827;">${safeTitle}</h1>` : ''}
+              <p style="margin:0 0 14px 0;font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif;font-size:15px;line-height:1.6;color:#111827;">Hi ${safeRecipient},</p>
+              ${introBlock}
+              ${detailsBlock}
+              ${messageBlock}
+              ${otpBlock}
+              ${ctaBlock}
+              ${fallbackBlock}
+              ${footnoteBlock}
+            </td>
+          </tr>
+          <!-- Footer -->
+          <tr>
+            <td align="center" bgcolor="#F9FAFB" style="background-color:#F9FAFB;padding:20px 32px;border-top:1px solid #E5E7EB;">
+              <p style="margin:0 0 6px 0;font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif;font-size:11px;line-height:1.5;color:#6B7280;">
+                Electronic signatures executed via Sayina are compliant with South Africa&rsquo;s ECT Act (25 of 2002) &amp; POPIA.
+              </p>
+              <p style="margin:0;font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif;font-size:11px;line-height:1.5;color:#9CA3AF;">
+                &copy; ${year} ${safeOrg} &bull; LegacyBit Technologies (Pty) Ltd &bull; <a href="https://sayina.co.za" style="color:#6B7280;text-decoration:none;">sayina.co.za</a>
+              </p>
+            </td>
+          </tr>
+        </table>
+        <!--[if mso]>
+        </td></tr></table>
+        <![endif]-->
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+};
+
 const sendNotificationEmail = async (to, name, data = {}) => {
   try {
     const branding = buildBrandingContext(data);
@@ -432,28 +634,15 @@ const sendNotificationEmail = async (to, name, data = {}) => {
     const message = data.message || '';
     const actionUrl = data.actionUrl || data.action_url || process.env.APP_URL || process.env.CLIENT_URL || 'https://sayina.co.za';
     const actionLabel = data.actionLabel || data.action_label || 'Open Sayina';
-    const html = `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
-        <div style="background-color: #1a1a1a; padding: 20px; text-align: center;">
-          <h2 style="color: #D4A832; margin: 0;">${branding.organizationName}</h2>
-        </div>
-        <div style="padding: 24px; background: #ffffff;">
-          <p style="color: #374151;">Hi ${name || 'there'},</p>
-          <h3 style="color: #111827; margin-top: 8px;">${title}</h3>
-          <p style="color: #4B5563; line-height: 1.5;">${message}</p>
-          ${actionUrl ? `
-            <p style="text-align: center; margin: 24px 0;">
-              <a href="${actionUrl}" style="background-color: #D4A832; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">
-                ${actionLabel}
-              </a>
-            </p>
-          ` : ''}
-        </div>
-        <div style="background-color: #f9fafb; padding: 14px; text-align: center; font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb;">
-          &copy; ${new Date().getFullYear()} Sayina — LegacyBit Technologies. All rights reserved.
-        </div>
-      </div>
-    `;
+    const html = renderBrandedEmail({
+      eyebrow: data.eyebrow || 'NOTIFICATION',
+      title,
+      recipientName: name,
+      introText: message,
+      ctaLabel: actionUrl ? actionLabel : '',
+      ctaUrl: actionUrl || '',
+      organizationName: branding.organizationName,
+    });
 
     return await sendEmail(to, title, html);
   } catch (error) {
@@ -472,5 +661,7 @@ module.exports = {
   sendUserInvitationEmail,
   sendSubscriptionConfirmationEmail,
   sendSmsTopupConfirmationEmail,
-  sendNotificationEmail
+  sendNotificationEmail,
+  renderBrandedEmail,
+  escapeHtml
 };

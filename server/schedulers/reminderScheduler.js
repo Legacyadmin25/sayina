@@ -2,24 +2,9 @@ const cron = require('node-cron');
 const { v4: uuidv4 } = require('uuid');
 const { db } = require('../config/db');
 const { redisClient } = require('../config/redis');
-const { sendEmail } = require('../services/emailService');
-const fs = require('fs');
-const path = require('path');
-const handlebars = require('handlebars');
+const { sendEmail, renderBrandedEmail, escapeHtml } = require('../services/emailService');
 
 const FREE_PLAN_ID = '11111111-1111-1111-1111-111111111111';
-
-/**
- * Load the signing invitation template (reused for reminders)
- */
-let reminderTemplate;
-try {
-  const templatePath = path.join(__dirname, '../templates/emails/signing-invitation.html');
-  const source = fs.readFileSync(templatePath, 'utf-8');
-  reminderTemplate = handlebars.compile(source);
-} catch (err) {
-  console.warn('Reminder email template not found, using plain text fallback');
-}
 
 /**
  * Send signing reminders to active ('current') signers who haven't signed after 2 days
@@ -85,39 +70,21 @@ async function sendSigningReminders() {
 
         const signingUrl = `${baseClientUrl}/sign/${token}`;
 
-        let html;
-        if (reminderTemplate) {
-          html = reminderTemplate({
-            name: signerName,
-            signerName,
-            organizationName: signer.org_name,
-            envelopeName: signer.envelope_name,
-            signingUrl,
-            isReminder: true,
-            message: 'This is a friendly reminder that you have a document waiting for your signature. Please sign at your earliest convenience.',
-            brandColor: signer.primary_color || '#D4A832',
-            year: new Date().getFullYear()
-          });
-        } else {
-          html = `
-            <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">
-              <div style="background-color:#1a1a1a;padding:20px;text-align:center;border-radius:8px 8px 0 0;">
-                <h2 style="color:#D4A832;margin:0;">Reminder: Document Awaiting Your Signature</h2>
-              </div>
-              <div style="padding:20px;border:1px solid #e5e7eb;border-top:none;">
-                <p>Hi ${signerName},</p>
-                <p>${signer.org_name} is waiting for you to sign "<strong>${signer.envelope_name}</strong>".</p>
-                <p style="text-align:center;margin:24px 0;">
-                  <a href="${signingUrl}" style="background:#D4A832;color:#fff;padding:12px 24px;text-decoration:none;border-radius:6px;font-weight:bold;display:inline-block;">Review &amp; Sign Document</a>
-                </p>
-                <p style="color:#666;font-size:13px;">Or copy this link into your browser:<br>${signingUrl}</p>
-              </div>
-              <div style="background-color:#f8f9fa;padding:15px;text-align:center;font-size:12px;color:#666;border-top:1px solid #eee;">
-                <p>&copy; ${new Date().getFullYear()} Sayina. All rights reserved.</p>
-              </div>
-            </div>
-          `;
-        }
+        const html = renderBrandedEmail({
+          eyebrow: 'SIGNATURE REMINDER',
+          title: 'Friendly reminder: Document awaiting signature',
+          recipientName: signerName,
+          introHtml: `<strong>${escapeHtml(signer.org_name || 'Sayina')}</strong> is waiting for you to review and sign the document below.`,
+          details: [
+            { label: 'Document', value: signer.envelope_name },
+            { label: 'Sent By', value: signer.org_name || 'Sayina' },
+          ],
+          message: 'Please sign at your earliest convenience.',
+          ctaLabel: 'Review & Sign Document',
+          ctaUrl: signingUrl,
+          fallbackUrl: signingUrl,
+          footnote: 'This signing link is unique to you and should not be shared with anyone else.',
+        });
 
         await sendEmail(
           signer.signer_email,
