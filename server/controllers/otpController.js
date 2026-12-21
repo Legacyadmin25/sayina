@@ -54,7 +54,10 @@ const sendOTP = async (req, res, next) => {
     const result = await generateAndStoreOTP(userId, method, destination);
 
     if (!result.success) {
-      return next(new ApiError(500, result.message));
+      const safeMsg = method === 'sms'
+        ? 'Could not deliver SMS verification code. Please try Email verification instead.'
+        : 'Could not deliver Email verification code. Please try again.';
+      return next(new ApiError(422, safeMsg));
     }
 
     // Log OTP request
@@ -222,7 +225,10 @@ const sendSigningOTP = async (req, res, next) => {
     const result = await generateSigningOTP(signer_id, envelope_id, method, targetDestination);
 
     if (!result.success) {
-      return next(new ApiError(500, result.message));
+      const safeMsg = method === 'sms'
+        ? 'Could not deliver SMS verification code. Please try Email verification instead.'
+        : 'Could not deliver Email verification code. Please try again.';
+      return next(new ApiError(422, safeMsg));
     }
 
     res.status(200).json({

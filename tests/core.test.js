@@ -28,7 +28,7 @@ const {
   getFileBuffer,
   deleteFile,
 } = require('../server/services/storageService');
-const { generateOTP, formatPhoneNumber } = require('../server/services/otpService');
+const { generateOTP, formatPhoneNumber, sendSMSOTP } = require('../server/services/otpService');
 const { renderBrandedEmail } = require('../server/services/emailService');
 
 afterAll(async () => {
@@ -219,6 +219,23 @@ describe('OTP Generation & Phone Normalization', () => {
     expect(formatPhoneNumber('078 980 9050')).toBe('+27789809050');
     expect(formatPhoneNumber('+27789809050')).toBe('+27789809050');
     expect(formatPhoneNumber('27789809050')).toBe('+27789809050');
+  });
+
+  test('sendSMSOTP fails cleanly when BulkSMS credentials are placeholders', async () => {
+    const prevUser = process.env.BULKSMS_USERNAME;
+    const prevKey = process.env.BULKSMS_API_KEY;
+    try {
+      process.env.BULKSMS_USERNAME = 'your_bulksms_username';
+      process.env.BULKSMS_API_KEY = 'your_bulksms_api_key';
+      const result = await sendSMSOTP('0789809050', '123456');
+      expect(result.success).toBe(false);
+      expect(result.message).toMatch(/Email/i);
+    } finally {
+      if (prevUser !== undefined) process.env.BULKSMS_USERNAME = prevUser;
+      else delete process.env.BULKSMS_USERNAME;
+      if (prevKey !== undefined) process.env.BULKSMS_API_KEY = prevKey;
+      else delete process.env.BULKSMS_API_KEY;
+    }
   });
 });
 

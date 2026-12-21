@@ -271,31 +271,46 @@ export default function SignEnvelope() {
             <strong>{signingData.envelope.name}</strong>.
           </p>
 
-          <div className="flex gap-2">
-            {signingData.signer.phone && (
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-gray-500">
+              Choose how to receive your 6-digit verification code:
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2">
+              {signingData.signer.phone && (
+                <button
+                  type="button"
+                  onClick={() => { setOtpMethod('sms'); setOtpSent(false); setOtpError(null); }}
+                  className={`flex-1 flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm font-medium border cursor-pointer transition-colors ${
+                    otpMethod === 'sms'
+                      ? 'border-[#D4A832] bg-[#FEF8E2] text-[#1a1a1a] ring-1 ring-[#D4A832]'
+                      : 'border-gray-200 text-gray-700 hover:border-gray-300 hover:bg-gray-50'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3 w-3 rounded-full border shrink-0 ${
+                      otpMethod === 'sms' ? 'border-[#D4A832] bg-[#D4A832]' : 'border-gray-400 bg-white'
+                    }`}
+                  />
+                  <span className="truncate">SMS ({signingData.signer.phone})</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => { setOtpMethod('sms'); setOtpSent(false); }}
-                className={`flex-1 py-2 rounded-lg text-sm font-medium border ${
-                  otpMethod === 'sms'
-                    ? 'border-[#D4A832] bg-[#FEF8E2] text-[#1a1a1a]'
-                    : 'border-gray-200 text-gray-600'
+                onClick={() => { setOtpMethod('email'); setOtpSent(false); setOtpError(null); }}
+                className={`flex-1 flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm font-medium border cursor-pointer transition-colors ${
+                  otpMethod === 'email'
+                    ? 'border-[#D4A832] bg-[#FEF8E2] text-[#1a1a1a] ring-1 ring-[#D4A832]'
+                    : 'border-gray-200 text-gray-700 hover:border-gray-300 hover:bg-gray-50'
                 }`}
               >
-                SMS ({signingData.signer.phone})
+                <span
+                  className={`inline-block h-3 w-3 rounded-full border shrink-0 ${
+                    otpMethod === 'email' ? 'border-[#D4A832] bg-[#D4A832]' : 'border-gray-400 bg-white'
+                  }`}
+                />
+                <span className="truncate">Email ({signingData.signer.email})</span>
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => { setOtpMethod('email'); setOtpSent(false); }}
-              className={`flex-1 py-2 rounded-lg text-sm font-medium border ${
-                otpMethod === 'email'
-                  ? 'border-[#D4A832] bg-[#FEF8E2] text-[#1a1a1a]'
-                  : 'border-gray-200 text-gray-600'
-              }`}
-            >
-              Email ({signingData.signer.email})
-            </button>
+            </div>
           </div>
 
           {!otpSent ? (
@@ -332,7 +347,25 @@ export default function SignEnvelope() {
             </>
           )}
 
-          {otpError && <p className="text-red-600 text-sm">{otpError}</p>}
+          {otpError && (
+            <div className="space-y-2">
+              <p className="text-red-600 text-sm">{otpError}</p>
+              {otpMethod === 'sms' && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setOtpMethod('email');
+                    setOtpError(null);
+                    setOtpSent(false);
+                  }}
+                  className="w-full text-sm border-[#D4A832] text-[#1a1a1a] hover:bg-[#FEF8E2]"
+                >
+                  Switch to Email ({signingData.signer.email})
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </Modal>
 

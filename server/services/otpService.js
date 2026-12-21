@@ -44,21 +44,37 @@ const generateOTP = (length = 6) => {
  * @returns {Promise<object>} - Response from BulkSMS API
  */
 const sendSMSOTP = async (phone, otp) => {
+  const formattedPhone = formatPhoneNumber(phone);
   try {
-    // Format phone number to international E.164 format (handles SA 9-digit & 10-digit inputs)
-    const formattedPhone = formatPhoneNumber(phone);
+    // Validate credentials (reject missing or template placeholders)
+    const username = (process.env.BULKSMS_USERNAME || '').trim();
+    const apiKey = (process.env.BULKSMS_API_KEY || '').trim();
+    if (
+      !username ||
+      !apiKey ||
+      username === 'your_bulksms_username' ||
+      apiKey === 'your_bulksms_api_key'
+    ) {
+      return {
+        success: false,
+        message: 'SMS provider is not configured. Please use Email verification.'
+      };
+    }
 
-    // Create auth credentials
-    const username = process.env.BULKSMS_USERNAME;
-    const apiKey = process.env.BULKSMS_API_KEY;
     const auth = Buffer.from(`${username}:${apiKey}`).toString('base64');
 
-    // Prepare message (BulkSMS v1 schema)
+    // BulkSMS v1 schema — omit `from` by default (plain string `from` is rejected by BulkSMS v1
+    // and SA carriers reject unregistered alphanumeric sender IDs).
     const message = {
       to: formattedPhone,
-      body: `Your Sayina verification code is ${otp}. Valid for ${process.env.OTP_EXPIRY_MINUTES || 10} minutes.`,
-      from: process.env.BULKSMS_FROM || 'Sayina'
+      body: `Your Sayina verification code is ${otp}. Valid for ${process.env.OTP_EXPIRY_MINUTES || 10} minutes.`
     };
+    if (process.env.BULKSMS_FROM_TYPE && process.env.BULKSMS_FROM) {
+      message.from = {
+        type: process.env.BULKSMS_FROM_TYPE.trim(),
+        address: process.env.BULKSMS_FROM.trim()
+      };
+    }
 
     // Send SMS
     const bulkSmsUrl = process.env.BULKSMS_API_URL || 'https://api.bulksms.com/v1';
@@ -69,7 +85,8 @@ const sendSMSOTP = async (phone, otp) => {
         headers: {
           'Authorization': `Basic ${auth}`,
           'Content-Type': 'application/json'
-        }
+        },
+        timeout: 15000
       }
     );
 
@@ -79,8 +96,12 @@ const sendSMSOTP = async (phone, otp) => {
       message: 'OTP sent successfully via SMS'
     };
   } catch (error) {
-    console.error('Error sending SMS OTP:', error.response?.data || error.message);
-    
+    console.error('Error sending SMS OTP:', {
+      status: error.response?.status,
+      data: error.response?.data || error.message,
+      to: formattedPhone.replace(/\d(?=\d{4})/g, '*')
+    });
+
     return {
       success: false,
       error: error.response?.data || error.message,
@@ -348,25 +369,27 @@ const generateSigningOTP = async (signerId, envelopeId, method, destination) => 
     if (method === 'sms') {
       sendResult = await sendSMSOTP(destination, otp);
       
-      // Log SMS usage if successful
+      // Log SMS usage if successful (best-effort so logging never fails a delivered OTP)
       if (sendResult.success && envelope) {
-        // Deduct SMS credit
-        await db('organizations')
-          .where({ id: envelope.org_id })
-          .decrement('sms_credits', 1);
-          
-        // Log SMS usage
-        await db('sms_logs').insert({
-          org_id: envelope.org_id,
-          envelope_id: envelopeId,
-          count: 1,
-          action: 'signing_otp_sent',
-          metadata: JSON.stringify({
-            signer_id: signerId,
-            method: 'sms',
-            destination: destination.replace(/\d(?=\d{4})/g, '*') // Mask phone number
-          })
-        });
+        try {
+          await db('organizations')
+            .where({ id: envelope.org_id })
+            .decrement('sms_credits', 1);
+
+          await db('sms_logs').insert({
+            org_id: envelope.org_id,
+            envelope_id: envelopeId,
+            count: 1,
+            action: 'signing_otp_sent',
+            metadata: JSON.stringify({
+              signer_id: signerId,
+              method: 'sms',
+              destination: destination.replace(/\d(?=\d{4})/g, '*')
+            })
+          });
+        } catch (logErr) {
+          console.error('Non-fatal SMS usage logging error:', logErr.message);
+        }
       }
     } else if (method === 'email') {
       sendResult = await sendEmailOTP(destination, otp, signer?.first_name || '');
@@ -376,19 +399,23 @@ const generateSigningOTP = async (signerId, envelopeId, method, destination) => 
         message: 'Invalid OTP method'
       };
     }
-    
-    // Log event
+
+    // Log event (best-effort so audit logging never turns a delivered OTP into a 500)
     if (sendResult.success) {
-      await db('events').insert({
-        envelope_id: envelopeId,
-        action: 'signing_otp_sent',
-        metadata: JSON.stringify({
-          signer_id: signerId,
-          signer_email: signer?.email,
-          signer_name: `${signer?.first_name || ''} ${signer?.last_name || ''}`.trim(),
-          method
-        })
-      });
+      try {
+        await db('events').insert({
+          envelope_id: envelopeId,
+          action: 'signing_otp_sent',
+          metadata: JSON.stringify({
+            signer_id: signerId,
+            signer_email: signer?.email,
+            signer_name: `${signer?.first_name || ''} ${signer?.last_name || ''}`.trim(),
+            method
+          })
+        });
+      } catch (eventErr) {
+        console.error('Non-fatal OTP event logging error:', eventErr.message);
+      }
     }
     
     // Return result
