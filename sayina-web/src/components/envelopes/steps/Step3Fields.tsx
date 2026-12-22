@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react';
 import { toast } from 'react-hot-toast';
-import { detectPageFields } from '@/lib/api/api';
+import { detectPageFields, createTemplateWithFields } from '@/lib/api/api';
 import { renderPdfPageToImage } from '@/lib/pdfPageRenderer';
 import { Step3Props, Field } from '@/lib/types/envelope';
 import { Button } from '@/components/ui/Button';
@@ -17,7 +17,24 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
   const [isDetecting, setIsDetecting] = useState(false);
   const [detectStatus, setDetectStatus] = useState('');
   const [lastAiBatchIds, setLastAiBatchIds] = useState<string[]>([]);
+  const [isSavingTemplate, setIsSavingTemplate] = useState(false);
   const cancelScanRef = useRef(false);
+
+  const handleSaveTemplate = async () => {
+    if (!data.file) return;
+    const defaultName = data.file.name.replace(/\.[^/.]+$/, '');
+    const chosenName = typeof window !== 'undefined' ? window.prompt('Save as reusable template — enter name:', defaultName) : defaultName;
+    if (!chosenName || !chosenName.trim()) return;
+    setIsSavingTemplate(true);
+    try {
+      await createTemplateWithFields(data.file, chosenName.trim(), '', fields);
+      toast.success(`Saved "${chosenName.trim()}" (${fields.length} field(s)) to Templates!`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not save template.');
+    } finally {
+      setIsSavingTemplate(false);
+    }
+  };
 
   const scanSinglePage = async (pageNum: number): Promise<Field[]> => {
     if (!data.file) return [];
@@ -207,6 +224,14 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
                       Undo AI ({lastAiBatchIds.length})
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={handleSaveTemplate}
+                    disabled={isSavingTemplate}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-[#D4A832] text-[#6B5416] bg-[#FEF8E2] hover:bg-[#fcf1c3] transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {isSavingTemplate ? 'Saving...' : 'Save as Template'}
+                  </button>
                 </>
               )}
             </div>

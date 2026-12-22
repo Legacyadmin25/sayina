@@ -299,6 +299,13 @@ describe('Express API Security Posture', () => {
     const res = await request(app).post('/api/v1/ai/detect-fields').send({});
     expect(res.status).toBe(401);
   });
+
+  test('POST /api/v1/templates/from-envelope requires authentication (401)', async () => {
+    const res = await request(app)
+      .post('/api/v1/templates/from-envelope/00000000-0000-0000-0000-000000000000')
+      .send({ name: 'Test' });
+    expect(res.status).toBe(401);
+  });
 });
 
 describe('AI Field Detection Coordinate Mapping', () => {

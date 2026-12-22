@@ -5,7 +5,7 @@ import { toast } from 'react-hot-toast';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
-import { apiRequest } from '@/lib/api/api';
+import { apiRequest, createTemplateFromEnvelope } from '@/lib/api/api';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1';
 
@@ -42,8 +42,25 @@ interface Signer {
   role: string;
   order: number;
   status: string;
+  signing_token?: string | null;
   completed_at: string | null;
   created_at: string;
+}
+
+function buildWhatsAppShareUrl(
+  phone: string | null | undefined,
+  signerName: string,
+  envelopeName: string,
+  signingUrl: string
+): string {
+  const message = `Hi ${signerName || 'there'}, please review and sign "${envelopeName}" securely here: ${signingUrl}`;
+  const encoded = encodeURIComponent(message);
+  if (!phone) return `https://wa.me/?text=${encoded}`;
+  const digits = String(phone).replace(/\D/g, '');
+  let waPhone = digits;
+  if (digits.startsWith('0') && digits.length === 10) waPhone = `27${digits.slice(1)}`;
+  else if (digits.length === 9 && /^[6-8]/.test(digits)) waPhone = `27${digits}`;
+  return waPhone ? `https://wa.me/${waPhone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
 }
 
 interface Document {
@@ -146,6 +163,36 @@ export default function EnvelopeDetailPage() {
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [remindingSignerId, setRemindingSignerId] = useState<string | null>(null);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [copiedSignerId, setCopiedSignerId] = useState<string | null>(null);
+  const justSent = router.query.justSent === '1';
+
+  const handleSaveAsTemplate = async () => {
+    if (!envelope) return;
+    const defaultName = envelope.name || 'Reusable Template';
+    const chosenName = typeof window !== 'undefined' ? window.prompt('Template name:', defaultName) : defaultName;
+    if (!chosenName || !chosenName.trim()) return;
+    setSavingTemplate(true);
+    try {
+      const saved = await createTemplateFromEnvelope(envelope.id, chosenName.trim());
+      toast.success(`Saved "${saved.name}" with ${saved.field_count} field(s) to Templates!`);
+    } catch (e: any) {
+      toast.error(e.message || 'Could not save template');
+    } finally {
+      setSavingTemplate(false);
+    }
+  };
+
+  const handleCopySigningLink = async (signerId: string, url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedSignerId(signerId);
+      toast.success('Signing link copied!');
+      setTimeout(() => setCopiedSignerId(null), 2000);
+    } catch {
+      toast.error('Could not copy link');
+    }
+  };
 
   useEffect(() => {
     if (!id) return;
@@ -252,8 +299,17 @@ export default function EnvelopeDetailPage() {
 
       {envelope && !loading && (
         <div className="space-y-6">
+          {/* Post-send WhatsApp quick-share banner */}
+          {justSent && (
+            <div className="bg-[#FEF8E2] border border-[#D4A832] rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="text-sm text-[#1a1a1a]">
+                <strong className="font-bold">Envelope sent!</strong> Email invitations are on the way — tap <strong>WhatsApp</strong> or <strong>Copy Link</strong> below to get it signed even faster.
+              </div>
+            </div>
+          )}
+
           {/* Header */}
-          <div className="flex items-start justify-between">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h1 className="text-2xl font-bold text-secondary-900">{envelope.name}</h1>
               <div className="flex items-center gap-3 mt-2">
@@ -297,6 +353,13 @@ export default function EnvelopeDetailPage() {
                   </Button>
                 </>
               )}
+              <Button
+                variant="outline"
+                onClick={handleSaveAsTemplate}
+                disabled={savingTemplate}
+              >
+                {savingTemplate ? 'Saving...' : 'Save as Template'}
+              </Button>
               {canCancel && (
                 <Button
                   variant="outline"
@@ -399,25 +462,46 @@ export default function EnvelopeDetailPage() {
                       </div>
                       <p className="text-xs text-secondary-400">{signer.email}</p>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
                       {canCancel &&
                         ['pending', 'current'].includes(signer.status) &&
-                        !['cc', 'viewer'].includes(signer.role) && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              handleSendReminder(
-                                signer.id,
-                                `${signer.first_name || ''} ${signer.last_name || ''}`.trim() || signer.email
-                              )
-                            }
-                            disabled={remindingSignerId === signer.id}
-                          >
-                            {remindingSignerId === signer.id ? 'Sending...' : 'Send Reminder'}
-                          </Button>
-                        )}
-                      <div className="text-right">
+                        !['cc', 'viewer'].includes(signer.role) && (() => {
+                          const sName = `${signer.first_name || ''} ${signer.last_name || ''}`.trim() || signer.email;
+                          const origin = typeof window !== 'undefined' ? window.location.origin : 'https://sayina.co.za';
+                          const signingUrl = signer.signing_token ? `${origin}/sign/${signer.signing_token}` : null;
+                          return (
+                            <>
+                              {signingUrl && (
+                                <>
+                                  <a
+                                    href={buildWhatsAppShareUrl(signer.phone, sName, envelope.name, signingUrl)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#25D366] hover:bg-[#1fb959] text-white transition-colors"
+                                  >
+                                    WhatsApp
+                                  </a>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleCopySigningLink(signer.id, signingUrl)}
+                                  >
+                                    {copiedSignerId === signer.id ? 'Copied!' : 'Copy Link'}
+                                  </Button>
+                                </>
+                              )}
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleSendReminder(signer.id, sName)}
+                                disabled={remindingSignerId === signer.id}
+                              >
+                                {remindingSignerId === signer.id ? 'Sending...' : 'Remind'}
+                              </Button>
+                            </>
+                          );
+                        })()}
+                      <div className="text-right min-w-[70px]">
                         <p className={`text-sm font-medium capitalize ${SIGNER_STATUS_COLORS[signer.status] || 'text-secondary-500'}`}>
                           {signer.status === 'signed' || signer.status === 'completed' ? 'Signed' : signer.status}
                         </p>

@@ -1,8 +1,15 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
-import { submitWizard, getEnvelope } from '@/lib/api/api';
-import { EnvelopeState, Signer, Field } from '@/lib/types/envelope';
+import { toast } from 'react-hot-toast';
+import {
+  submitWizard,
+  getEnvelope,
+  getTemplateDetail,
+  fetchTemplateFileAsFile,
+  apiRequest,
+} from '@/lib/api/api';
+import { EnvelopeState, Signer, Field, FieldType } from '@/lib/types/envelope';
 
 import Step1Upload from '@/components/envelopes/steps/Step1Upload';
 import Step2Signers from '@/components/envelopes/steps/Step2Signers';
@@ -11,9 +18,11 @@ import Step4Review from '@/components/envelopes/steps/Step4Review';
 
 export default function CreateEnvelope() {
   const router = useRouter();
-  const { id: existingEnvelopeId } = router.query;
+  const { id: existingEnvelopeId, templateId, mode } = router.query;
+  const isSelfSign = mode === 'self';
 
   const [step, setStep] = useState(1);
+  const [templateNotice, setTemplateNotice] = useState<string | null>(null);
   const [envelope, setEnvelope] = useState<EnvelopeState>({
     id: null,
     file: null,
@@ -23,13 +32,87 @@ export default function CreateEnvelope() {
     error: null,
   });
 
+  // Load current user details for "Sign It Myself" mode
+  useEffect(() => {
+    if (!isSelfSign || typeof window === 'undefined') return;
+    const storedName = localStorage.getItem('sayina_user_name') || 'Me';
+    const storedEmail = localStorage.getItem('sayina_user_email') || '';
+
+    const setSelfSigner = (name: string, email: string, phone: string) => {
+      if (!email) return;
+      setEnvelope((prev) => ({
+        ...prev,
+        signers: [{ name: name || 'Me', email, phone: phone || '', role: 'signer' }],
+      }));
+    };
+
+    if (storedEmail) {
+      setSelfSigner(storedName, storedEmail, '');
+    }
+    apiRequest<{ data?: { user?: { first_name?: string; last_name?: string; email?: string; phone?: string } } }>('/auth/profile')
+      .then((res) => {
+        const u = res?.data?.user;
+        if (u?.email) {
+          const fullName = `${u.first_name || ''} ${u.last_name || ''}`.trim() || storedName;
+          setSelfSigner(fullName, u.email, u.phone || '');
+        }
+      })
+      .catch(() => {});
+  }, [isSelfSign]);
+
+  // Load template PDF + saved fields when ?templateId=... is provided
+  useEffect(() => {
+    if (!templateId || typeof templateId !== 'string') return;
+    let active = true;
+
+    const loadTemplate = async () => {
+      try {
+        setEnvelope((prev) => ({ ...prev, isLoading: true, error: null }));
+        const detail = await getTemplateDetail(templateId);
+        const file = await fetchTemplateFileAsFile(templateId, detail.file_name || `${detail.name}.pdf`);
+        if (!active) return;
+
+        const mappedFields: Field[] = (detail.fields || []).map((f) => ({
+          id: `field-tpl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          type: (f.type === 'initial' ? 'initials' : f.type) as FieldType,
+          x: Number(f.x) || 0,
+          y: Number(f.y) || 0,
+          width: Number(f.width) || 140,
+          height: Number(f.height) || 26,
+          page: Number(f.page) || 1,
+          signerId: 0,
+          label: f.label || f.type,
+          required: f.required !== false,
+        }));
+
+        setEnvelope((prev) => ({
+          ...prev,
+          file,
+          fields: mappedFields,
+          isLoading: false,
+        }));
+        setTemplateNotice(`Loaded template "${detail.name}" with ${mappedFields.length} saved field(s).`);
+        setStep(isSelfSign ? 3 : 2);
+      } catch (err: any) {
+        if (!active) return;
+        toast.error(err?.message || 'Could not load template');
+        setEnvelope((prev) => ({ ...prev, isLoading: false }));
+      }
+    };
+
+    loadTemplate();
+    return () => {
+      active = false;
+    };
+  }, [templateId, isSelfSign]);
+
   // Load existing draft envelope if ID provided in URL
   useEffect(() => {
     if (!existingEnvelopeId || typeof existingEnvelopeId !== 'string') return;
 
     const loadEnvelope = async () => {
       try {
-        setEnvelope(prev => ({ ...prev, isLoading: true, error: null }));
+        setEnvelope((prev) => ({ ...prev, isLoading: true, error: null }));
         const data = await getEnvelope(existingEnvelopeId);
         setEnvelope({
           id: existingEnvelopeId,
@@ -42,15 +125,13 @@ export default function CreateEnvelope() {
         if (data.fields?.length > 0) setStep(3);
         else if (data.signers?.length > 0) setStep(2);
       } catch {
-        // If we can't load, just start fresh — don't block the user
-        setEnvelope(prev => ({ ...prev, isLoading: false }));
+        setEnvelope((prev) => ({ ...prev, isLoading: false }));
       }
     };
 
     loadEnvelope();
   }, [existingEnvelopeId]);
 
-  // Step progress indicator
   const steps = ['Upload', 'Signers', 'Fields', 'Review'];
 
   return (
@@ -66,131 +147,153 @@ export default function CreateEnvelope() {
           </svg>
           Back to Envelopes
         </Link>
-        <span className="text-sm font-semibold text-secondary-700">New Envelope</span>
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-semibold text-secondary-700">
+            {isSelfSign ? 'Sign It Myself' : 'New Envelope'}
+          </span>
+          {isSelfSign && (
+            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#FEF8E2] text-[#8A6D1B] border border-[#D4A832]/40">
+              Self-Sign
+            </span>
+          )}
+        </div>
         <div className="w-32" />
       </div>
 
       <div className="py-8">
-      <div className={`mx-auto px-4 ${step === 3 ? 'max-w-6xl' : 'max-w-3xl'}`}>
-        {/* Progress bar */}
-        <div className="mb-8">
-          <div className="flex items-center justify-between">
-            {steps.map((label, i) => {
-              const num = i + 1;
-              const isComplete = step > num;
-              const isCurrent = step === num;
-              return (
-                <div key={label} className="flex items-center flex-1">
-                  <div className="flex flex-col items-center">
-                    <div
-                      className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold ${
-                        isComplete
-                          ? 'bg-primary-500 text-white'
-                          : isCurrent
-                          ? 'bg-primary-500 text-white ring-4 ring-primary-100'
-                          : 'bg-secondary-200 text-secondary-500'
-                      }`}
-                    >
-                      {isComplete ? (
-                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                        </svg>
-                      ) : (
-                        num
-                      )}
+        <div className={`mx-auto px-4 ${step === 3 ? 'max-w-6xl' : 'max-w-3xl'}`}>
+          {templateNotice && (
+            <div className="mb-4 bg-[#FEF8E2] border border-[#D4A832]/50 text-[#6B5416] text-xs font-medium px-4 py-2.5 rounded-lg flex items-center justify-between">
+              <span>✨ {templateNotice}</span>
+              <button type="button" onClick={() => setTemplateNotice(null)} className="underline ml-3">Dismiss</button>
+            </div>
+          )}
+
+          {/* Progress bar */}
+          <div className="mb-8">
+            <div className="flex items-center justify-between">
+              {steps.map((label, i) => {
+                const num = i + 1;
+                const isComplete = step > num;
+                const isCurrent = step === num;
+                return (
+                  <div key={label} className="flex items-center flex-1">
+                    <div className="flex flex-col items-center">
+                      <div
+                        className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold ${
+                          isComplete
+                            ? 'bg-primary-500 text-white'
+                            : isCurrent
+                              ? 'bg-primary-500 text-white ring-4 ring-primary-100'
+                              : 'bg-secondary-200 text-secondary-500'
+                        }`}
+                      >
+                        {isComplete ? (
+                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+                          </svg>
+                        ) : (
+                          num
+                        )}
+                      </div>
+                      <span className={`mt-1 text-xs font-medium ${isCurrent ? 'text-primary-600' : 'text-secondary-400'}`}>
+                        {label}
+                      </span>
                     </div>
-                    <span className={`mt-1 text-xs font-medium ${isCurrent ? 'text-primary-600' : 'text-secondary-400'}`}>
-                      {label}
-                    </span>
+                    {i < steps.length - 1 && (
+                      <div className={`flex-1 h-0.5 mx-2 mb-4 ${step > num ? 'bg-primary-500' : 'bg-secondary-200'}`} />
+                    )}
                   </div>
-                  {i < steps.length - 1 && (
-                    <div className={`flex-1 h-0.5 mx-2 mb-4 ${step > num ? 'bg-primary-500' : 'bg-secondary-200'}`} />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Loading overlay */}
-        {envelope.isLoading && (
-          <div className="bg-white shadow rounded-lg p-8 text-center">
-            <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-primary-500 border-t-transparent mb-4" />
-            <p className="text-secondary-600">Sending your envelope&hellip;</p>
-          </div>
-        )}
-
-        {/* Step 1 — just save file locally, no API call */}
-        {!envelope.isLoading && step === 1 && (
-          <Step1Upload
-            data={envelope}
-            onNext={(file: File) => {
-              setEnvelope(prev => ({ ...prev, file }));
-              setStep(2);
-            }}
-          />
-        )}
-
-        {/* Step 2 — just save signers locally, no API call */}
-        {!envelope.isLoading && step === 2 && (
-          <Step2Signers
-            data={envelope}
-            onBack={() => setStep(1)}
-            onNext={(signers: Signer[]) => {
-              setEnvelope(prev => ({ ...prev, signers }));
-              setStep(3);
-            }}
-          />
-        )}
-
-        {/* Step 3 — just save fields locally, no API call */}
-        {!envelope.isLoading && step === 3 && (
-          <Step3Fields
-            data={envelope}
-            onBack={() => setStep(2)}
-            onNext={(fields: Field[]) => {
-              setEnvelope(prev => ({ ...prev, fields }));
-              setStep(4);
-            }}
-          />
-        )}
-
-        {/* Step 4 — all API calls happen here on submit */}
-        {!envelope.isLoading && step === 4 && (
-          <Step4Review
-            data={envelope}
-            onBack={() => setStep(3)}
-            onSubmit={async () => {
-              const file = envelope.file;
-              if (!file) {
-                throw new Error('No document uploaded. Please go back to Step 1.');
-              }
-              // submitWizard: one call — creates envelope, uploads doc, adds signers+fields, sends emails.
-              // Throws on error so Step4Review can catch it and show the alert.
-              await submitWizard(file, envelope.signers, envelope.fields);
-            }}
-          />
-        )}
-
-        {/* Error banner (only shown on step 4 failures) */}
-        {envelope.error && (
-          <div className="mt-4 bg-red-50 border border-red-200 text-red-700 p-4 rounded-lg flex items-start gap-3">
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mt-0.5 flex-shrink-0" viewBox="0 0 20 20" fill="currentColor">
-              <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
-            </svg>
-            <div>
-              <p className="font-medium">Could not send envelope</p>
-              <p className="text-sm mt-1">{envelope.error}</p>
-              <button
-                className="text-sm underline mt-2"
-                onClick={() => setEnvelope(prev => ({ ...prev, error: null }))}
-              >
-                Dismiss
-              </button>
+                );
+              })}
             </div>
           </div>
-        )}
-      </div>
+
+          {envelope.isLoading && (
+            <div className="bg-white shadow rounded-lg p-8 text-center">
+              <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-primary-500 border-t-transparent mb-4" />
+              <p className="text-secondary-600">Loading document&hellip;</p>
+            </div>
+          )}
+
+          {!envelope.isLoading && step === 1 && (
+            <Step1Upload
+              data={envelope}
+              onNext={(file: File) => {
+                setEnvelope((prev) => ({ ...prev, file }));
+                // In Self-Sign mode, skip Step 2 if signer is already populated
+                if (isSelfSign && envelope.signers.length > 0) {
+                  setStep(3);
+                } else {
+                  setStep(2);
+                }
+              }}
+            />
+          )}
+
+          {!envelope.isLoading && step === 2 && (
+            <Step2Signers
+              data={envelope}
+              onBack={() => setStep(1)}
+              onNext={(signers: Signer[]) => {
+                setEnvelope((prev) => ({ ...prev, signers }));
+                setStep(3);
+              }}
+            />
+          )}
+
+          {!envelope.isLoading && step === 3 && (
+            <Step3Fields
+              data={envelope}
+              onBack={() => setStep(isSelfSign ? 1 : 2)}
+              onNext={(fields: Field[]) => {
+                setEnvelope((prev) => ({ ...prev, fields }));
+                setStep(4);
+              }}
+            />
+          )}
+
+          {!envelope.isLoading && step === 4 && (
+            <Step4Review
+              data={envelope}
+              onBack={() => setStep(3)}
+              onSubmit={async () => {
+                const file = envelope.file;
+                if (!file) {
+                  throw new Error('No document uploaded. Please go back to Step 1.');
+                }
+                const result = await submitWizard(file, envelope.signers, envelope.fields);
+                if (isSelfSign && result.signingUrls?.[0]?.signing_url) {
+                  const token = result.signingUrls[0].signing_url.split('/sign/')[1];
+                  if (token) {
+                    toast.success('Ready! Opening your document to sign...');
+                    router.push(`/sign/${token}`);
+                    return;
+                  }
+                }
+                if (result.envelopeId) {
+                  toast.success('Envelope sent! Share links via WhatsApp or copy them below.');
+                  router.push(`/envelopes/${result.envelopeId}?justSent=1`);
+                }
+              }}
+            />
+          )}
+
+          {envelope.error && (
+            <div className="mt-4 bg-red-50 border border-red-200 text-red-700 p-4 rounded-lg flex items-start gap-3">
+              <div>
+                <p className="font-medium">Could not send envelope</p>
+                <p className="text-sm mt-1">{envelope.error}</p>
+                <button
+                  className="text-sm underline mt-2"
+                  onClick={() => setEnvelope((prev) => ({ ...prev, error: null }))}
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

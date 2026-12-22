@@ -122,6 +122,28 @@ export default function Dashboard() {
 
   return (
     <DashboardLayout title="Dashboard" activePage="dashboard">
+      {/* Quick Actions Bar */}
+      <div className="flex flex-wrap items-center gap-2.5 mb-6">
+        <Link
+          href="/envelopes/create"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#D4A832] hover:bg-[#c49a28] text-[#141414] font-bold text-sm shadow-sm transition-colors"
+        >
+          <span>+ Send Document</span>
+        </Link>
+        <Link
+          href="/envelopes/create?mode=self"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#141414] hover:bg-black text-[#D4A832] font-semibold text-sm shadow-sm transition-colors"
+        >
+          <span>✍️ Sign It Myself</span>
+        </Link>
+        <Link
+          href="/templates"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-white hover:bg-gray-50 text-gray-800 border border-gray-200 font-medium text-sm shadow-sm transition-colors"
+        >
+          <span>📄 Use a Template</span>
+        </Link>
+      </div>
+
       {/* Stats row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
         {stats.map(s => (

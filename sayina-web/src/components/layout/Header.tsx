@@ -17,23 +17,25 @@ export function Header({ activePage }: HeaderProps) {
   ];
 
   return (
-    <header className="bg-white shadow-sm fixed w-full z-20">
-      <div className="container mx-auto px-4 py-3 flex justify-between items-center">
+    <header className="bg-[#141414]/95 backdrop-blur-md border-b border-white/10 fixed w-full z-30">
+      <div className="container mx-auto px-4 py-3 flex justify-between items-center max-w-6xl">
         {/* Logo */}
-        <Link href="/" className="flex items-center gap-2" onClick={() => setOpen(false)}>
-          <Image src="/sayina-logo.png" alt="Sayina" width={38} height={38} className="rounded-full" />
-          <span className="text-xl font-bold text-secondary-900">Sayina</span>
+        <Link href="/" className="flex items-center gap-2.5" onClick={() => setOpen(false)}>
+          <Image src="/sayina-logo.png" alt="Sayina" width={36} height={36} className="rounded-full" />
+          <span className="text-xl font-bold text-white tracking-wide">Sayina</span>
         </Link>
 
         {/* Desktop nav */}
-        <nav className="hidden md:flex items-center gap-6">
-          {links.map(l => (
+        <nav className="hidden md:flex items-center gap-7">
+          {links.map((l) => (
             <Link
               key={l.key}
               href={l.href}
-              className={activePage === l.key
-                ? 'text-primary-500 font-semibold'
-                : 'text-secondary-600 hover:text-secondary-900 transition-colors'}
+              className={
+                activePage === l.key
+                  ? 'text-[#D4A832] font-semibold text-sm'
+                  : 'text-gray-300 hover:text-white text-sm font-medium transition-colors'
+              }
             >
               {l.label}
             </Link>
@@ -42,20 +44,24 @@ export function Header({ activePage }: HeaderProps) {
 
         {/* Desktop auth buttons */}
         <div className="hidden md:flex items-center gap-3">
-          <Link href="/auth/login" className="text-primary-500 hover:text-primary-600 font-medium text-sm">
+          <Link
+            href="/auth/login"
+            className="text-gray-200 hover:text-white font-medium text-sm px-3 py-2 transition-colors"
+          >
             Log In
           </Link>
           <Link
             href="/auth/signup"
-            className="bg-primary-500 text-white px-4 py-2 rounded-lg hover:bg-primary-600 text-sm font-medium transition-colors"
+            className="bg-[#D4A832] hover:bg-[#c49a28] text-[#141414] px-4 py-2 rounded-lg text-sm font-bold transition-colors shadow-sm"
           >
-            Sign Up
+            Start Free
           </Link>
         </div>
 
         {/* Mobile hamburger */}
         <button
-          className="md:hidden p-2 rounded-lg text-secondary-600 hover:bg-secondary-50 transition-colors"
+          type="button"
+          className="md:hidden p-2 rounded-lg text-gray-200 hover:bg-white/10 transition-colors"
           onClick={() => setOpen(!open)}
           aria-label="Toggle menu"
         >
@@ -73,16 +79,16 @@ export function Header({ activePage }: HeaderProps) {
 
       {/* Mobile dropdown */}
       {open && (
-        <div className="md:hidden bg-white border-t border-secondary-100 shadow-lg">
+        <div className="md:hidden bg-[#1a1a1a] border-t border-white/10 shadow-xl">
           <nav className="flex flex-col px-4 py-2">
-            {links.map(l => (
+            {links.map((l) => (
               <Link
                 key={l.key}
                 href={l.href}
-                className={`py-3 text-base border-b border-secondary-50 ${
+                className={`py-3 text-base border-b border-white/5 ${
                   activePage === l.key
-                    ? 'text-primary-500 font-semibold'
-                    : 'text-secondary-700 hover:text-secondary-900'
+                    ? 'text-[#D4A832] font-semibold'
+                    : 'text-gray-200 hover:text-white'
                 }`}
                 onClick={() => setOpen(false)}
               >
@@ -92,17 +98,17 @@ export function Header({ activePage }: HeaderProps) {
             <div className="flex flex-col gap-3 py-4">
               <Link
                 href="/auth/login"
-                className="text-center text-primary-500 font-medium py-2 text-base border border-primary-300 rounded-lg hover:bg-primary-50"
+                className="text-center text-white font-medium py-2.5 text-base border border-white/20 rounded-lg hover:bg-white/10"
                 onClick={() => setOpen(false)}
               >
                 Log In
               </Link>
               <Link
                 href="/auth/signup"
-                className="text-center bg-primary-500 text-white py-3 rounded-lg hover:bg-primary-600 font-medium text-base"
+                className="text-center bg-[#D4A832] text-[#141414] py-3 rounded-lg hover:bg-[#c49a28] font-bold text-base"
                 onClick={() => setOpen(false)}
               >
-                Sign Up Free
+                Start Free — 5 Docs/Mo
               </Link>
             </div>
           </nav>

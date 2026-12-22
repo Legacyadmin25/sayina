@@ -93,16 +93,32 @@ export async function submitWizard(
   file: File,
   signers: Signer[],
   fields: Field[]
-): Promise<{ envelopeId: string }> {
+): Promise<{
+  envelopeId: string;
+  signingUrls?: Array<{
+    signer_id: string;
+    signer_email: string;
+    signer_name: string;
+    signing_url: string;
+  }>;
+}> {
   const formData = new FormData();
   formData.append('file', file);
   formData.append('signers', JSON.stringify(signers));
   formData.append('fields', JSON.stringify(fields));
 
-  const response = await apiRequest<{ success: boolean; data: { envelopeId: string } }>(
-    '/envelopes/wizard',
-    { method: 'POST', body: formData }
-  );
+  const response = await apiRequest<{
+    success: boolean;
+    data: {
+      envelopeId: string;
+      signingUrls?: Array<{
+        signer_id: string;
+        signer_email: string;
+        signer_name: string;
+        signing_url: string;
+      }>;
+    };
+  }>('/envelopes/wizard', { method: 'POST', body: formData });
   return response.data;
 }
 
@@ -281,13 +297,46 @@ export interface Template {
   file_type: string;
   is_public: boolean;
   is_owner: boolean;
+  field_count?: number;
   created_at: string;
   created_by: { id: string; name: string; email: string } | null;
+}
+
+export interface TemplateDetail extends Template {
+  fields: Array<{
+    id: string;
+    type: string;
+    page: number;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    required: boolean;
+    label?: string | null;
+    signer_role?: string;
+  }>;
 }
 
 export async function getTemplates(): Promise<Template[]> {
   const res = await apiRequest<{ data: Template[] }>('/templates', { method: 'GET' });
   return res.data;
+}
+
+export async function getTemplateDetail(templateId: string): Promise<TemplateDetail> {
+  const res = await apiRequest<{ data: TemplateDetail }>(`/templates/${templateId}`, { method: 'GET' });
+  return res.data;
+}
+
+export async function fetchTemplateFileAsFile(templateId: string, filename: string = 'template.pdf'): Promise<File> {
+  const token = getToken();
+  const res = await fetch(`${API_BASE_URL}/templates/${templateId}/file`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    throw new Error('Could not load template document file.');
+  }
+  const blob = await res.blob();
+  return new File([blob], filename, { type: blob.type || 'application/pdf' });
 }
 
 export async function createTemplate(file: File, name: string, description?: string): Promise<Template> {
@@ -296,6 +345,37 @@ export async function createTemplate(file: File, name: string, description?: str
   formData.append('name', name);
   if (description) formData.append('description', description);
   const res = await apiRequest<{ data: Template }>('/templates', { method: 'POST', body: formData });
+  return res.data;
+}
+
+export async function createTemplateWithFields(
+  file: File,
+  name: string,
+  description: string,
+  fields: Field[]
+): Promise<Template> {
+  const formData = new FormData();
+  formData.append('template', file);
+  formData.append('name', name);
+  if (description) formData.append('description', description);
+  formData.append('fields', JSON.stringify(fields));
+  const res = await apiRequest<{ data: Template }>('/templates', { method: 'POST', body: formData });
+  return res.data;
+}
+
+export async function createTemplateFromEnvelope(
+  envelopeId: string,
+  name?: string,
+  description?: string
+): Promise<{ id: string; name: string; field_count: number }> {
+  const res = await apiRequest<{ data: { id: string; name: string; field_count: number } }>(
+    `/templates/from-envelope/${envelopeId}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, description }),
+    }
+  );
   return res.data;
 }
 

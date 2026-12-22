@@ -31,6 +31,29 @@ router.get(
 );
 
 /**
+ * @route   POST /api/v1/templates/from-envelope/:envelopeId
+ * @desc    Save an existing envelope (PDF + fields) as a reusable template
+ * @access  Private
+ */
+router.post(
+  '/from-envelope/:envelopeId',
+  protect,
+  verifiedEmail,
+  templateController.createTemplateFromEnvelope
+);
+
+/**
+ * @route   GET /api/v1/templates/:id/file
+ * @desc    Stream template PDF bytes
+ * @access  Private
+ */
+router.get(
+  '/:id/file',
+  protect,
+  templateController.streamTemplateFile
+);
+
+/**
  * @route   GET /api/v1/templates/:id
  * @desc    Get template by ID
  * @access  Private

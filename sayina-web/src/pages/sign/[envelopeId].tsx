@@ -401,6 +401,24 @@ export default function SignEnvelope() {
               Done
             </Button>
           </div>
+
+          {/* Viral growth loop CTA */}
+          <div className="mt-4 pt-4 border-t border-gray-200">
+            <div className="bg-[#141414] text-white rounded-xl p-4 text-center space-y-2">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#D4A832]">
+                Signed with Sayina
+              </p>
+              <p className="text-xs text-gray-300 leading-relaxed">
+                Need to get your own documents signed fast? Start free with 5 documents/month, AI auto-detect &amp; WhatsApp sharing.
+              </p>
+              <a
+                href="/auth/signup?ref=signed"
+                className="inline-block mt-1 px-4 py-2 rounded-lg bg-[#D4A832] hover:bg-[#c49a28] text-[#141414] text-xs font-bold transition-colors"
+              >
+                Create Free Account →
+              </a>
+            </div>
+          </div>
         </div>
       </Modal>
 

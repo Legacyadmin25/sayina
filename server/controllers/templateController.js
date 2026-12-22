@@ -3,17 +3,27 @@ const { ApiError } = require('../middleware/errorMiddleware');
 const { db } = require('../config/db');
 const { checkDocumentQuota } = require('../utils/subscriptionHelper');
 const { logSystemEvent } = require('../services/loggerService');
+const { buildKey, uploadLocalFile, getFileBuffer, deleteFile } = require('../services/storageService');
 const fs = require('fs');
 const path = require('path');
 
+const normalizeTemplateFieldType = (t) => {
+  const val = String(t || 'text').toLowerCase();
+  if (val === 'initial') return 'initials';
+  if (['signature', 'initials', 'date', 'text', 'checkbox', 'dropdown', 'stamp'].includes(val)) {
+    return val;
+  }
+  return 'text';
+};
+
 /**
- * @desc    Create document template
+ * @desc    Create document template (uploads file to S3/storage and saves optional fields)
  * @route   POST /api/v1/templates
  * @access  Private
  */
 const createTemplate = async (req, res, next) => {
   try {
-    const { name, description, category, is_public } = req.body;
+    const { name, description, category, is_public, fields: rawFields } = req.body;
     const userId = req.user.id;
     const orgId = req.user.org_id;
 
@@ -28,21 +38,62 @@ const createTemplate = async (req, res, next) => {
       return next(new ApiError(400, 'Template document file is required'));
     }
 
-    // Create template
-    const _templateIdResult = await db('templates').insert({
-      id: uuidv4(),
-      org_id: orgId,
-      name,
-      description: description || null,
-      category: category || 'general',
-      file_path: req.file.path,
-      file_name: req.file.originalname,
-      file_size: req.file.size,
-      file_type: req.file.mimetype,
-      is_public: is_public === true,
-      created_by: userId
-    }).returning('id');
-    const templateId = _templateIdResult[0]?.id ?? _templateIdResult[0];
+    // Upload temp file to persistent storage (S3 in production)
+    const storageKey = buildKey('templates', req.file.originalname);
+    const stored = await uploadLocalFile(storageKey, req.file.path, req.file.mimetype, {
+      org_id: String(orgId || ''),
+      uploaded_by: String(userId || ''),
+    });
+    const storedPath = stored.uri || stored.key;
+
+    // Clean up local temp upload file
+    fs.unlink(req.file.path, () => {});
+
+    // Parse optional saved field definitions
+    let parsedFields = [];
+    if (rawFields) {
+      try {
+        const candidate = typeof rawFields === 'string' ? JSON.parse(rawFields) : rawFields;
+        if (Array.isArray(candidate)) parsedFields = candidate;
+      } catch (_) {
+        parsedFields = [];
+      }
+    }
+
+    // Create template & optional fields atomically
+    const templateId = uuidv4();
+    await db.transaction(async (trx) => {
+      await trx('templates').insert({
+        id: templateId,
+        org_id: orgId,
+        name: (name || req.file.originalname.replace(/\.[^/.]+$/, '')).trim(),
+        description: description || null,
+        category: category || 'general',
+        file_path: storedPath,
+        file_name: req.file.originalname,
+        file_size: req.file.size,
+        file_type: req.file.mimetype,
+        is_public: is_public === true || is_public === 'true',
+        created_by: userId
+      });
+
+      if (parsedFields.length > 0) {
+        const rows = parsedFields.map((f) => ({
+          id: uuidv4(),
+          template_id: templateId,
+          type: normalizeTemplateFieldType(f.type),
+          page: Math.max(1, parseInt(f.page, 10) || 1),
+          x: Number(f.x ?? f.x_position ?? 0) || 0,
+          y: Number(f.y ?? f.y_position ?? 0) || 0,
+          width: Math.max(16, Number(f.width) || 140),
+          height: Math.max(16, Number(f.height) || 26),
+          required: f.required !== false,
+          signer_role: f.signer_role || 'signer',
+          label: f.label ? String(f.label).slice(0, 64) : null,
+        }));
+        await trx('template_fields').insert(rows);
+      }
+    });
 
     // Log event
     await logSystemEvent({
@@ -50,7 +101,8 @@ const createTemplate = async (req, res, next) => {
       action: 'template_created',
       metadata: {
         template_id: templateId,
-        template_name: name
+        template_name: name,
+        field_count: parsedFields.length
       },
       ip_address: req.ip,
       user_agent: req.headers['user-agent']
@@ -73,15 +125,14 @@ const createTemplate = async (req, res, next) => {
         file_size: template.file_size,
         file_type: template.file_type,
         is_public: template.is_public,
+        field_count: parsedFields.length,
         created_at: template.created_at
       }
     });
   } catch (error) {
     // Clean up file if error occurs
     if (req.file && req.file.path) {
-      fs.unlink(req.file.path, (err) => {
-        if (err) console.error('Error deleting file:', err);
-      });
+      fs.unlink(req.file.path, () => {});
     }
     next(error);
   }
@@ -122,17 +173,31 @@ const getTemplates = async (req, res, next) => {
       .select('id', 'name', 'description', 'category', 'file_name', 'file_size', 'file_type', 'is_public', 'created_at', 'created_by', 'org_id')
       .orderBy('created_at', 'desc');
 
-    // Get user details for templates
-    const userIds = [...new Set(templates.map(template => template.created_by))];
-    const users = await db('users')
-      .whereIn('id', userIds)
-      .select('id', 'first_name', 'last_name', 'email');
+    // Get user details and saved field counts for templates
+    const userIds = [...new Set(templates.map(template => template.created_by).filter(Boolean))];
+    const users = userIds.length > 0
+      ? await db('users')
+          .whereIn('id', userIds)
+          .select('id', 'first_name', 'last_name', 'email')
+      : [];
 
-    // Map users to templates
+    const templateIds = templates.map((t) => t.id);
+    const fieldCountsRows = templateIds.length > 0
+      ? await db('template_fields')
+          .whereIn('template_id', templateIds)
+          .groupBy('template_id')
+          .select('template_id')
+          .count('id as count')
+          .catch(() => [])
+      : [];
+    const fieldCountMap = new Map(fieldCountsRows.map((r) => [r.template_id, parseInt(r.count, 10) || 0]));
+
+    // Map users & field counts to templates
     const templatesWithUsers = templates.map(template => {
       const user = users.find(user => user.id === template.created_by);
       return {
         ...template,
+        field_count: fieldCountMap.get(template.id) || 0,
         created_by: user ? {
           id: user.id,
           name: `${user.first_name} ${user.last_name}`,
@@ -182,11 +247,11 @@ const getTemplateById = async (req, res, next) => {
       .select('id', 'first_name', 'last_name', 'email')
       .first();
 
-    // Get fields if any
+    // Get fields if any (canonical schema columns: x, y, width, height, page, type, required, label)
     const fields = await db('template_fields')
       .where('template_id', id)
       .orderBy('page', 'asc')
-      .orderBy('y_position', 'asc');
+      .orderBy('y', 'asc');
 
     res.status(200).json({
       success: true,
@@ -309,11 +374,15 @@ const deleteTemplate = async (req, res, next) => {
       .where('id', id)
       .delete();
 
-    // Delete template file
+    // Delete template file (supports S3 URIs and legacy local paths)
     if (template.file_path) {
-      fs.unlink(template.file_path, (err) => {
-        if (err) console.error('Error deleting template file:', err);
-      });
+      try {
+        await deleteFile(template.file_path);
+      } catch (err) {
+        if (fs.existsSync(template.file_path)) {
+          fs.unlink(template.file_path, () => {});
+        }
+      }
     }
 
     // Log event
@@ -665,6 +734,117 @@ const createEnvelopeFromTemplate = async (req, res, next) => {
   }
 };
 
+/**
+ * @desc    Save an existing envelope (its primary PDF + all placed fields) as a reusable template
+ * @route   POST /api/v1/templates/from-envelope/:envelopeId
+ * @access  Private
+ */
+const createTemplateFromEnvelope = async (req, res, next) => {
+  try {
+    const { envelopeId } = req.params;
+    const { name, description } = req.body || {};
+    const userId = req.user.id;
+    const orgId = req.user.org_id;
+
+    const envelope = await db('envelopes')
+      .where({ id: envelopeId, org_id: orgId })
+      .first();
+    if (!envelope) {
+      return next(new ApiError(404, 'Envelope not found'));
+    }
+
+    const primaryDoc = await db('documents')
+      .where({ envelope_id: envelopeId })
+      .orderBy('created_at', 'asc')
+      .first();
+    if (!primaryDoc) {
+      return next(new ApiError(404, 'No document found on this envelope'));
+    }
+
+    const docFields = await db('fields')
+      .where({ document_id: primaryDoc.id })
+      .orderBy('page', 'asc')
+      .orderBy('y', 'asc');
+
+    const templateId = uuidv4();
+    const templateName = (name || envelope.name || primaryDoc.name || 'Reusable Template').trim();
+
+    await db.transaction(async (trx) => {
+      await trx('templates').insert({
+        id: templateId,
+        org_id: orgId,
+        name: templateName,
+        description: description || `Saved from envelope "${envelope.name}"`,
+        category: 'general',
+        file_path: primaryDoc.file_path,
+        file_name: primaryDoc.name || `${templateName}.pdf`,
+        file_size: Number(primaryDoc.file_size) || 0,
+        file_type: primaryDoc.file_type || 'application/pdf',
+        is_public: false,
+        created_by: userId,
+      });
+
+      if (docFields.length > 0) {
+        const rows = docFields.map((f) => ({
+          id: uuidv4(),
+          template_id: templateId,
+          type: normalizeTemplateFieldType(f.type),
+          page: Math.max(1, parseInt(f.page, 10) || 1),
+          x: Number(f.x) || 0,
+          y: Number(f.y) || 0,
+          width: Math.max(16, Number(f.width) || 140),
+          height: Math.max(16, Number(f.height) || 26),
+          required: f.required !== false,
+          signer_role: 'signer',
+          label: f.label ? String(f.label).slice(0, 64) : null,
+        }));
+        await trx('template_fields').insert(rows);
+      }
+    });
+
+    res.status(201).json({
+      success: true,
+      message: `Template saved with ${docFields.length} field(s)!`,
+      data: {
+        id: templateId,
+        name: templateName,
+        field_count: docFields.length,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Stream a template's PDF bytes (for loading into the Create Envelope wizard)
+ * @route   GET /api/v1/templates/:id/file
+ * @access  Private
+ */
+const streamTemplateFile = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const orgId = req.user.org_id;
+
+    const template = await db('templates').where({ id }).first();
+    if (!template) {
+      return next(new ApiError(404, 'Template not found'));
+    }
+    if (template.org_id !== orgId && !template.is_public) {
+      return next(new ApiError(403, 'You do not have access to this template'));
+    }
+
+    const buffer = await getFileBuffer(template.file_path);
+    const safeName = path.basename(template.file_name || 'template.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
+    res.setHeader('Content-Type', template.file_type || 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+    res.setHeader('Content-Length', buffer.length);
+    return res.status(200).send(buffer);
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   createTemplate,
   getTemplates,
@@ -674,5 +854,7 @@ module.exports = {
   addTemplateField,
   updateTemplateField,
   deleteTemplateField,
-  createEnvelopeFromTemplate
+  createEnvelopeFromTemplate,
+  createTemplateFromEnvelope,
+  streamTemplateFile
 };

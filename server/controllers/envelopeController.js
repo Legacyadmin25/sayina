@@ -210,12 +210,12 @@ const getEnvelopeById = async (req, res, next) => {
     const signers = await db('signers')
       .where({ envelope_id: id })
       .orderBy('order', 'asc')
-      .select('id', 'email', 'first_name', 'last_name', 'phone', 'role', 'order', 'status', 'completed_at', 'created_at');
+      .select('id', 'email', 'first_name', 'last_name', 'phone', 'role', 'order', 'status', 'signing_token', 'completed_at', 'created_at');
 
-    // Get events
+    // Get events (leftJoin so external signer events with null user_id are included)
     const events = await db('events')
       .where({ envelope_id: id })
-      .join('users', 'events.user_id', 'users.id')
+      .leftJoin('users', 'events.user_id', 'users.id')
       .select(
         'events.id',
         'events.action',

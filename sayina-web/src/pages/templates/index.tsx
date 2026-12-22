@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { getTemplates, createTemplate, deleteTemplate, Template } from '@/lib/api/api';
 import { toast } from 'react-hot-toast';
@@ -204,13 +205,26 @@ export default function TemplatesPage() {
                 </div>
               </div>
 
-              <div className="text-xs text-gray-400 space-y-0.5">
-                <div>{tpl.file_name}</div>
-                <div>{formatFileSize(tpl.file_size)} · {new Date(tpl.created_at).toLocaleDateString()}</div>
+              <div className="text-xs text-gray-400 space-y-1">
+                <div className="truncate">{tpl.file_name}</div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span>{formatFileSize(tpl.file_size)} · {new Date(tpl.created_at).toLocaleDateString()}</span>
+                  {(tpl.field_count ?? 0) > 0 && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#FEF8E2] text-[#8A6D1B] font-semibold text-[10px]">
+                      {tpl.field_count} saved field{tpl.field_count !== 1 ? 's' : ''}
+                    </span>
+                  )}
+                </div>
               </div>
 
-              {tpl.is_owner && (
-                <div className="flex gap-2 pt-1 border-t border-gray-100">
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-100 mt-auto">
+                <Link
+                  href={`/envelopes/create?templateId=${tpl.id}`}
+                  className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg bg-[#D4A832] hover:bg-[#c49a28] text-[#1a1a1a] text-xs font-bold transition-colors"
+                >
+                  Use Template →
+                </Link>
+                {tpl.is_owner && (
                   <button
                     onClick={() => handleDelete(tpl.id, tpl.name)}
                     disabled={deletingId === tpl.id}
@@ -218,8 +232,8 @@ export default function TemplatesPage() {
                   >
                     {deletingId === tpl.id ? 'Deleting...' : 'Delete'}
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           ))}
         </div>
