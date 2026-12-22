@@ -110,7 +110,7 @@ export function DashboardLayout({ children, title = 'Dashboard', activePage }: D
     {
       key: 'envelopes',
       href: '/envelopes',
-      label: 'Envelopes',
+      label: 'Documents',
       badge: envelopeCount > 0 ? envelopeCount : null,
       icon: (
         <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
@@ -261,7 +261,7 @@ export function DashboardLayout({ children, title = 'Dashboard', activePage }: D
             <p className="text-xs font-bold text-[#D4A832] uppercase tracking-wider">{planName} Plan</p>
             {envelopesLimit > 0 && envelopesLimit < 999999 ? (
               <>
-                <p className="text-xs text-gray-400 mt-0.5">{envelopesUsed}/{envelopesLimit} envelopes used</p>
+                <p className="text-xs text-gray-400 mt-0.5">{envelopesUsed}/{envelopesLimit} documents used</p>
                 <div className="mt-2 h-1.5 bg-white/20 rounded-full">
                   <div
                     className="h-1.5 bg-[#D4A832] rounded-full"
@@ -270,7 +270,7 @@ export function DashboardLayout({ children, title = 'Dashboard', activePage }: D
                 </div>
               </>
             ) : (
-              <p className="text-xs text-gray-400 mt-0.5">{envelopesUsed} envelopes sent</p>
+              <p className="text-xs text-gray-400 mt-0.5">{envelopesUsed} documents sent</p>
             )}
           </div>
         )}
@@ -338,7 +338,7 @@ export function DashboardLayout({ children, title = 'Dashboard', activePage }: D
                   <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
                   </svg>
-                  New Envelope
+                  New Document
                 </button>
               </Link>
 

@@ -55,7 +55,7 @@ const createEnvelope = async (req, res, next) => {
       .first();
 
     if (envelopeCount.count >= orgData.envelope_limit) {
-      throw new ApiError(403, 'Monthly envelope limit reached for your subscription tier');
+      throw new ApiError(403, 'Monthly document limit reached for your subscription tier');
     }
 
     // Create envelope
@@ -90,7 +90,7 @@ const createEnvelope = async (req, res, next) => {
 
     res.status(201).json({
       success: true,
-      message: 'Envelope created successfully',
+      message: 'Document created successfully',
       data: { envelope }
     });
   } catch (error) {
@@ -198,7 +198,7 @@ const getEnvelopeById = async (req, res, next) => {
       .first();
 
     if (!envelope) {
-      throw new ApiError(404, 'Envelope not found');
+      throw new ApiError(404, 'Document not found');
     }
 
     // Get documents
@@ -265,12 +265,12 @@ const updateEnvelope = async (req, res, next) => {
       .first();
 
     if (!envelope) {
-      throw new ApiError(404, 'Envelope not found');
+      throw new ApiError(404, 'Document not found');
     }
 
     // Check if envelope is in draft status
     if (envelope.status !== 'draft') {
-      throw new ApiError(400, 'Only envelopes in draft status can be updated');
+      throw new ApiError(400, 'Only documents in draft status can be updated');
     }
 
     // Update envelope
@@ -303,7 +303,7 @@ const updateEnvelope = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      message: 'Envelope updated successfully',
+      message: 'Document updated successfully',
       data: { envelope: updatedEnvelope }
     });
   } catch (error) {
@@ -328,12 +328,12 @@ const deleteEnvelope = async (req, res, next) => {
       .first();
 
     if (!envelope) {
-      throw new ApiError(404, 'Envelope not found');
+      throw new ApiError(404, 'Document not found');
     }
 
     // Check if envelope can be deleted (only draft or completed envelopes)
     if (!['draft', 'completed'].includes(envelope.status)) {
-      throw new ApiError(400, 'Only draft or completed envelopes can be deleted');
+      throw new ApiError(400, 'Only draft or completed documents can be deleted');
     }
 
     // Start a transaction
@@ -386,7 +386,7 @@ const deleteEnvelope = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      message: 'Envelope deleted successfully'
+      message: 'Document deleted successfully'
     });
   } catch (error) {
     next(error);
@@ -410,8 +410,8 @@ const addSigner = async (req, res, next) => {
 
     // Verify envelope exists and belongs to this org
     const envelope = await db('envelopes').where({ id, org_id: orgId }).first();
-    if (!envelope) throw new ApiError(404, 'Envelope not found');
-    if (envelope.status !== 'draft') throw new ApiError(400, 'Signers can only be added to envelopes in draft status');
+    if (!envelope) throw new ApiError(404, 'Document not found');
+    if (envelope.status !== 'draft') throw new ApiError(400, 'Signers can only be added to documents in draft status');
 
     // ── Normalise incoming data into a flat array of signer records ──────────
     let signerList = [];
@@ -518,12 +518,12 @@ const removeSigner = async (req, res, next) => {
       .first();
 
     if (!envelope) {
-      throw new ApiError(404, 'Envelope not found');
+      throw new ApiError(404, 'Document not found');
     }
 
     // Check if envelope is in draft status
     if (envelope.status !== 'draft') {
-      throw new ApiError(400, 'Signers can only be removed from envelopes in draft status');
+      throw new ApiError(400, 'Signers can only be removed from documents in draft status');
     }
 
     // Check if signer exists
@@ -588,12 +588,12 @@ const sendEnvelope = async (req, res, next) => {
       .first();
 
     if (!envelope) {
-      throw new ApiError(404, 'Envelope not found');
+      throw new ApiError(404, 'Document not found');
     }
 
     // Check if envelope is in draft status
     if (envelope.status !== 'draft') {
-      throw new ApiError(400, 'Only envelopes in draft status can be sent');
+      throw new ApiError(400, 'Only documents in draft status can be sent');
     }
 
     // Check if envelope has documents
@@ -603,7 +603,7 @@ const sendEnvelope = async (req, res, next) => {
       .first();
 
     if (parseInt(documentCount?.count || 0, 10) === 0) {
-      throw new ApiError(400, 'Envelope must have at least one document to be sent');
+      throw new ApiError(400, 'Please upload at least one PDF file before sending');
     }
 
     // Check if envelope has signers
@@ -613,7 +613,7 @@ const sendEnvelope = async (req, res, next) => {
       .first();
 
     if (parseInt(signerCount?.count || 0, 10) === 0) {
-      throw new ApiError(400, 'Envelope must have at least one signer to be sent');
+      throw new ApiError(400, 'Please add at least one signer before sending');
     }
 
     // Check if all documents have fields
@@ -648,7 +648,7 @@ const sendEnvelope = async (req, res, next) => {
 
     // Check if organization has enough SMS credits
     if ((organization?.sms_credits || 0) < activeSigners.length) {
-      throw new ApiError(400, 'Not enough SMS credits to send envelope. Please top up your SMS credits.');
+      throw new ApiError(400, 'Not enough SMS credits to send this document. Please top up your SMS credits.');
     }
 
     const expiryDays = Number(envelope.expiry_days) || 30;
@@ -772,7 +772,7 @@ const sendEnvelope = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      message: 'Envelope sent successfully',
+      message: 'Document sent successfully',
       data: {
         envelope_id: id,
         envelope_name: envelope.name,
@@ -801,12 +801,12 @@ const cancelEnvelope = async (req, res, next) => {
       .first();
 
     if (!envelope) {
-      throw new ApiError(404, 'Envelope not found');
+      throw new ApiError(404, 'Document not found');
     }
 
     // Check if envelope is in sent or in_progress status
     if (!['sent', 'in_progress'].includes(envelope.status)) {
-      throw new ApiError(400, 'Only envelopes in sent or in_progress status can be cancelled');
+      throw new ApiError(400, 'Only active documents can be cancelled');
     }
 
     // Update envelope status to 'cancelled'
@@ -840,7 +840,7 @@ const cancelEnvelope = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      message: 'Envelope cancelled successfully'
+      message: 'Document cancelled successfully'
     });
   } catch (error) {
     next(error);
@@ -863,7 +863,7 @@ const getEnvelopeStatus = async (req, res, next) => {
       .first();
 
     if (!envelope) {
-      throw new ApiError(404, 'Envelope not found');
+      throw new ApiError(404, 'Document not found');
     }
 
     // Get signers with status
@@ -974,7 +974,7 @@ const submitWizard = (req, res, next) => {
         .first();
       const envelopeLimit = orgData.envelopeLimit ?? orgData.envelope_limit;
       if (parseInt(envCount) >= envelopeLimit) {
-        throw new ApiError(403, 'Monthly envelope limit reached for your subscription tier');
+        throw new ApiError(403, 'Monthly document limit reached for your subscription tier');
       }
 
       // ── Process uploaded file (convert images / Word to PDF) ──────────────
@@ -1224,7 +1224,7 @@ const submitWizard = (req, res, next) => {
 
       res.status(200).json({
         success: true,
-        message: 'Envelope created and sent successfully',
+        message: 'Document created and sent successfully',
         data: { envelopeId, signingUrls },
       });
     } catch (error) {
@@ -1292,11 +1292,11 @@ const getEnvelopeForSigning = async (req, res, next) => {
       .first();
 
     if (!envelope) {
-      return next(new ApiError(404, 'Envelope not found'));
+      return next(new ApiError(404, 'Document not found'));
     }
 
     if (['cancelled', 'expired'].includes(envelope.status)) {
-      return next(new ApiError(410, `This envelope has been ${envelope.status}`));
+      return next(new ApiError(410, `This document has been ${envelope.status}`));
     }
 
     // Get signer
@@ -1319,7 +1319,7 @@ const getEnvelopeForSigning = async (req, res, next) => {
       .first();
 
     if (!document) {
-      return next(new ApiError(404, 'Document not found for this envelope'));
+      return next(new ApiError(404, 'PDF file not found for this document'));
     }
 
     // Get fields for this signer
@@ -1378,11 +1378,11 @@ const streamSigningDocument = async (req, res, next) => {
       .first();
 
     if (!envelope) {
-      return next(new ApiError(404, 'Envelope not found'));
+      return next(new ApiError(404, 'Document not found'));
     }
 
     if (['cancelled', 'expired'].includes(envelope.status)) {
-      return next(new ApiError(410, `This envelope has been ${envelope.status}`));
+      return next(new ApiError(410, `This document has been ${envelope.status}`));
     }
 
     const signer = await db('signers')
@@ -1441,13 +1441,13 @@ const signEnvelopeWithToken = async (req, res, next) => {
 
     const envelope = await db('envelopes').where({ id: envelope_id }).first();
     if (!envelope) {
-      return next(new ApiError(404, 'Envelope not found'));
+      return next(new ApiError(404, 'Document not found'));
     }
     if (['cancelled', 'expired'].includes(envelope.status)) {
-      return next(new ApiError(410, `This envelope has been ${envelope.status}`));
+      return next(new ApiError(410, `This document has been ${envelope.status}`));
     }
     if (envelope.status === 'completed') {
-      return next(new ApiError(400, 'This envelope has already been completed'));
+      return next(new ApiError(400, 'This document has already been completed'));
     }
 
     const signer = await db('signers').where({ id: signer_id, envelope_id }).first();
@@ -1465,7 +1465,7 @@ const signEnvelopeWithToken = async (req, res, next) => {
       .where({ envelope_id })
       .orderBy('created_at', 'asc');
     if (envelopeDocs.length === 0) {
-      return next(new ApiError(404, 'No document found for this envelope'));
+      return next(new ApiError(404, 'No PDF file found for this document'));
     }
 
     const docIds = envelopeDocs.map((d) => d.id);
@@ -1744,7 +1744,7 @@ const signEnvelopeWithToken = async (req, res, next) => {
         attachments.push({ filename: `Signed_${path.basename(primaryDoc.name || 'document.pdf')}`, content: signedPdfBuffer });
       }
       if (certPdfBuffer) {
-        attachments.push({ filename: `Certificate_${path.basename(envelope.name || 'envelope').replace(/[^a-zA-Z0-9._-]/g, '_')}.pdf`, content: certPdfBuffer });
+        attachments.push({ filename: `Certificate_${path.basename(envelope.name || 'document').replace(/[^a-zA-Z0-9._-]/g, '_')}.pdf`, content: certPdfBuffer });
       }
 
       for (const [email, name] of recipients.entries()) {

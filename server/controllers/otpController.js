@@ -169,7 +169,7 @@ const sendSigningOTP = async (req, res, next) => {
       .first();
 
     if (!signer) {
-      return next(new ApiError(404, 'Signer not found for this envelope'));
+      return next(new ApiError(404, 'Signer not found for this document'));
     }
 
     // Check if signer is in the correct status
@@ -199,11 +199,11 @@ const sendSigningOTP = async (req, res, next) => {
       .first();
 
     if (!envelope) {
-      return next(new ApiError(404, 'Envelope not found'));
+      return next(new ApiError(404, 'Document not found'));
     }
 
     if (!['sent', 'in_progress'].includes(envelope.status)) {
-      return next(new ApiError(400, 'Envelope is not available for signing'));
+      return next(new ApiError(400, 'Document is not available for signing'));
     }
 
     const envelopeOrgId = envelope.orgId ?? envelope.org_id;
@@ -264,7 +264,7 @@ const verifySigningOTP = async (req, res, next) => {
       .first();
 
     if (!signer) {
-      return next(new ApiError(404, 'Signer not found for this envelope'));
+      return next(new ApiError(404, 'Signer not found for this document'));
     }
 
     // Check if signer is in the correct status
@@ -279,11 +279,11 @@ const verifySigningOTP = async (req, res, next) => {
       .first();
 
     if (!envelope) {
-      return next(new ApiError(404, 'Envelope not found'));
+      return next(new ApiError(404, 'Document not found'));
     }
 
     if (!['sent', 'in_progress'].includes(envelope.status)) {
-      return next(new ApiError(400, 'Envelope is not available for signing'));
+      return next(new ApiError(400, 'Document is not available for signing'));
     }
 
     // Verify OTP

@@ -284,7 +284,7 @@ export default function ReportsPage() {
                   </div>
                   <div className="flex justify-between text-xs text-gray-400 mt-1">
                     <span>{completionRatePct != null ? completionRatePct : pct(completedCount)}% completed</span>
-                    <span>{totalEnvelopes} total envelopes</span>
+                    <span>{totalEnvelopes} total documents</span>
                   </div>
                 </div>
                 <div className="text-3xl font-bold text-green-600">
@@ -297,7 +297,7 @@ export default function ReportsPage() {
           {/* Envelope Trend Chart */}
           {byDate.length > 0 && (
             <div className="bg-white rounded-xl shadow-sm p-6 mb-6">
-              <h3 className="font-semibold text-gray-900 mb-4">Envelope Trends</h3>
+              <h3 className="font-semibold text-gray-900 mb-4">Document Trends</h3>
               <div className="flex items-end gap-1 h-48 overflow-x-auto pb-2">
                 {byDate.map((d, i) => {
                   const total = d.total || 0;
@@ -414,10 +414,10 @@ export default function ReportsPage() {
           {/* Recent envelope activity */}
           <div className="bg-white rounded-xl shadow-sm overflow-hidden mb-6">
             <div className="px-6 py-4 border-b border-gray-100">
-              <h3 className="font-semibold text-gray-900">Recent Envelope Activity</h3>
+              <h3 className="font-semibold text-gray-900">Recent Document Activity</h3>
             </div>
             {recentEnvelopes.length === 0 ? (
-              <div className="py-12 text-center text-gray-400 text-sm">No envelopes sent yet — data will appear here once you start sending.</div>
+              <div className="py-12 text-center text-gray-400 text-sm">No documents sent yet — data will appear here once you start sending.</div>
             ) : (
               <table className="w-full text-sm">
                 <thead className="bg-gray-50">

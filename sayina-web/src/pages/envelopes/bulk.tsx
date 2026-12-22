@@ -364,8 +364,8 @@ export default function BulkSendPage() {
 
               <div className="p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
                 <p className="text-sm text-yellow-800">
-                  This will create {signers.length} separate envelopes and send signing invitations to each signer.
-                  Each signer uses 1 envelope from your plan limit.
+                  This will create {signers.length} separate documents and send signing invitations to each signer.
+                  Each signer uses 1 document from your plan limit.
                 </p>
               </div>
             </div>
@@ -430,7 +430,7 @@ export default function BulkSendPage() {
                 onClick={() => router.push('/envelopes')}
                 className="px-6 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700"
               >
-                View Envelopes
+                View Documents
               </button>
             </div>
           </div>

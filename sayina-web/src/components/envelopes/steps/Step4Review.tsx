@@ -51,7 +51,7 @@ export default function Step4Review({ data, onBack, onSubmit }: Step4Props) {
       setShowSuccess(true);
     } catch (error) {
       console.error('Error sending envelope:', error);
-      setSubmitError(error instanceof Error ? error.message : 'Failed to send envelope. Please try again.');
+      setSubmitError(error instanceof Error ? error.message : 'Failed to send document. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -63,7 +63,7 @@ export default function Step4Review({ data, onBack, onSubmit }: Step4Props) {
         <CardHeader>
           <CardTitle className="text-xl font-semibold">Step 4: Review & Send</CardTitle>
           <CardDescription>
-            Review the envelope details before sending it to the signers.
+            Review the document details before sending it to the signers.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -178,7 +178,7 @@ export default function Step4Review({ data, onBack, onSubmit }: Step4Props) {
                     <div>
                       <p className="font-medium">ECT Act 25/2002 Compliant</p>
                       <p className="text-sm mt-1">
-                        This envelope meets the requirements of the Electronic Communications and Transactions Act.
+                        This document meets the requirements of the Electronic Communications and Transactions Act.
                       </p>
                     </div>
                   </div>
@@ -195,7 +195,7 @@ export default function Step4Review({ data, onBack, onSubmit }: Step4Props) {
             onClick={() => setShowConfirmation(true)}
             disabled={isSubmitting}
           >
-            {isSubmitting ? 'Sending...' : 'Send Envelope'}
+            {isSubmitting ? 'Sending...' : 'Send Document'}
           </Button>
         </CardFooter>
       </Card>
@@ -204,7 +204,7 @@ export default function Step4Review({ data, onBack, onSubmit }: Step4Props) {
       <Modal
         isOpen={showConfirmation}
         onClose={() => setShowConfirmation(false)}
-        title="Confirm Envelope"
+        title="Confirm Document"
         size="md"
       >
         <div className="py-2">
@@ -257,7 +257,7 @@ export default function Step4Review({ data, onBack, onSubmit }: Step4Props) {
       <Modal
         isOpen={showSuccess}
         onClose={() => setShowSuccess(false)}
-        title="Envelope Sent!"
+        title="Document Sent!"
         size="sm"
       >
         <div className="py-4 text-center">
@@ -266,14 +266,14 @@ export default function Step4Review({ data, onBack, onSubmit }: Step4Props) {
               <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
             </svg>
           </div>
-          <h3 className="text-lg font-semibold text-secondary-900">Envelope Successfully Sent!</h3>
+          <h3 className="text-lg font-semibold text-secondary-900">Document Successfully Sent!</h3>
           <p className="mt-2 text-secondary-600">
             Your document has been sent to all signers. You'll receive notifications as they view and sign the document.
           </p>
         </div>
         <div className="flex justify-center mt-4">
           <Button onClick={() => router.push('/envelopes')}>
-            View My Envelopes
+            View My Documents
           </Button>
         </div>
       </Modal>

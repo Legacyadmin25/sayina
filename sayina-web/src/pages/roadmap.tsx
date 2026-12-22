@@ -43,7 +43,7 @@ const roadmapItems = [
       'Native iOS & Android apps',
       'Offline signing (sync on reconnect)',
       'AI field detection & document summarisation',
-      'Natural-language envelope creation',
+      'Natural-language document creation',
       'Enterprise SSO (SAML)',
     ],
   },

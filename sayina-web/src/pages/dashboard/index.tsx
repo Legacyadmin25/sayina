@@ -62,11 +62,11 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 const EVENT_LABELS: Record<string, string> = {
-  envelope_created: 'Created envelope',
-  envelope_sent: 'Sent envelope',
+  envelope_created: 'Created document',
+  envelope_sent: 'Sent document',
   document_signed: 'Document signed',
-  envelope_completed: 'Envelope completed',
-  envelope_cancelled: 'Envelope cancelled',
+  envelope_completed: 'Document completed',
+  envelope_cancelled: 'Document cancelled',
 };
 
 export default function Dashboard() {
@@ -104,7 +104,7 @@ export default function Dashboard() {
   const completionRate = totalSent > 0 ? Math.round((completedCount / totalSent) * 100) : 0;
 
   const stats = [
-    { label: 'Total Sent', value: totalSent.toString(), sub: totalSent === 0 ? 'No envelopes yet' : `${totalSent} envelope${totalSent !== 1 ? 's' : ''}`, color: 'border-blue-400' },
+    { label: 'Total Sent', value: totalSent.toString(), sub: totalSent === 0 ? 'No documents yet' : `${totalSent} document${totalSent !== 1 ? 's' : ''}`, color: 'border-blue-400' },
     { label: 'Completed', value: completedCount.toString(), sub: `${completionRate}% completion rate`, color: 'border-green-400' },
     { label: 'Awaiting Sign', value: awaitingCount.toString(), sub: awaitingCount === 0 ? 'No action needed' : `${awaitingCount} pending`, color: 'border-yellow-400' },
     { label: 'Declined', value: declinedCount.toString(), sub: declinedCount === 0 ? 'Nothing to review' : `${declinedCount} declined`, color: 'border-red-400' },
@@ -165,7 +165,7 @@ export default function Dashboard() {
         {/* Recent Envelopes */}
         <div className="lg:col-span-2 bg-white rounded-xl shadow-sm p-5">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-gray-900">Recent Envelopes</h2>
+            <h2 className="font-semibold text-gray-900">Recent Documents</h2>
             <Link href="/envelopes" className="text-sm text-primary-600 font-medium hover:underline">
               View all →
             </Link>
@@ -184,11 +184,11 @@ export default function Dashboard() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 19v-8.93a2 2 0 01.89-1.664l7-4.666a2 2 0 012.22 0l7 4.666A2 2 0 0121 10.07V19M3 19a2 2 0 002 2h14a2 2 0 002-2M3 19l6.75-4.5M21 19l-6.75-4.5M3 10l6.75 4.5M21 10l-6.75 4.5m0 0l-1.14.76a2 2 0 01-2.22 0l-1.14-.76" />
                 </svg>
               </div>
-              <p className="text-gray-600 font-medium mb-1">No envelopes yet</p>
+              <p className="text-gray-600 font-medium mb-1">No documents yet</p>
               <p className="text-gray-400 text-sm mb-4">Send your first document to get started</p>
               <Link href="/envelopes/create">
                 <button className="bg-primary-600 hover:bg-primary-700 text-white font-semibold px-5 py-2 rounded-lg text-sm transition-colors">
-                  + Create Envelope
+                  + Send Document
                 </button>
               </Link>
             </div>
@@ -262,7 +262,7 @@ export default function Dashboard() {
                       <path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" />
                     </svg>
                   </span>
-                  New Envelope
+                  New Document
                 </button>
               </Link>
               <Link href="/templates">

@@ -145,11 +145,11 @@ export default function CreateEnvelope() {
           <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
             <path fillRule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clipRule="evenodd" />
           </svg>
-          Back to Envelopes
+          Back to Documents
         </Link>
         <div className="flex items-center gap-2">
           <span className="text-sm font-semibold text-secondary-700">
-            {isSelfSign ? 'Sign It Myself' : 'New Envelope'}
+            {isSelfSign ? 'Sign It Myself' : 'New Document'}
           </span>
           {isSelfSign && (
             <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#FEF8E2] text-[#8A6D1B] border border-[#D4A832]/40">
@@ -272,7 +272,7 @@ export default function CreateEnvelope() {
                   }
                 }
                 if (result.envelopeId) {
-                  toast.success('Envelope sent! Share links via WhatsApp or copy them below.');
+                  toast.success('Document sent! Share links via WhatsApp or copy them below.');
                   router.push(`/envelopes/${result.envelopeId}?justSent=1`);
                 }
               }}
@@ -282,7 +282,7 @@ export default function CreateEnvelope() {
           {envelope.error && (
             <div className="mt-4 bg-red-50 border border-red-200 text-red-700 p-4 rounded-lg flex items-start gap-3">
               <div>
-                <p className="font-medium">Could not send envelope</p>
+                <p className="font-medium">Could not send document</p>
                 <p className="text-sm mt-1">{envelope.error}</p>
                 <button
                   className="text-sm underline mt-2"

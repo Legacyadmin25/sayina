@@ -9,7 +9,7 @@ const sections = [
   },
   {
     title: 'API Reference',
-    items: ['Authentication', 'Envelopes', 'Signers', 'Documents', 'Webhooks', 'Events'],
+    items: ['Authentication', 'Documents', 'Signers', 'Templates', 'Webhooks', 'Events'],
   },
   {
     title: 'Compliance & Legal',

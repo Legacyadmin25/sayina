@@ -81,7 +81,7 @@ export default function EnvelopesPage() {
       setEnvelopes(res.data.envelopes);
       setPagination(res.data.pagination);
     } catch (e: any) {
-      setError(e.message || 'Failed to load envelopes');
+      setError(e.message || 'Failed to load documents');
     } finally {
       setLoading(false);
     }
@@ -102,7 +102,7 @@ export default function EnvelopesPage() {
   };
 
   return (
-    <DashboardLayout title="Envelopes" activePage="envelopes">
+    <DashboardLayout title="Documents" activePage="envelopes">
       {/* Actions bar */}
       <div className="flex items-center justify-between mb-6">
         <p className="text-secondary-500 text-sm">Manage all your documents sent for signing.</p>
@@ -111,7 +111,7 @@ export default function EnvelopesPage() {
             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
             </svg>
-            New Envelope
+            New Document
           </Button>
         </Link>
       </div>
@@ -150,7 +150,7 @@ export default function EnvelopesPage() {
         <Card>
           <CardContent className="py-12 text-center">
             <div className="animate-spin h-8 w-8 border-4 border-primary-200 border-t-primary-600 rounded-full mx-auto mb-3" />
-            <p className="text-secondary-500 text-sm">Loading envelopes...</p>
+            <p className="text-secondary-500 text-sm">Loading documents...</p>
           </CardContent>
         </Card>
       )}
@@ -165,7 +165,7 @@ export default function EnvelopesPage() {
               </svg>
             </div>
             <h3 className="text-secondary-900 font-semibold text-lg mb-2">
-              {activeTab ? `No ${TABS.find(t => t.status === activeTab)?.label.toLowerCase()} envelopes` : 'No envelopes yet'}
+              {activeTab ? `No ${TABS.find(t => t.status === activeTab)?.label.toLowerCase()} documents` : 'No documents yet'}
             </h3>
             <p className="text-secondary-500 text-sm max-w-sm mx-auto mb-6">
               Upload a PDF, add signers, and send your first document for e-signature in minutes.
@@ -175,7 +175,7 @@ export default function EnvelopesPage() {
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
                 </svg>
-                Create Your First Envelope
+                Create Your First Document
               </Button>
             </Link>
           </CardContent>

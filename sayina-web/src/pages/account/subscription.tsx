@@ -61,7 +61,7 @@ function planFeatures(plan: Plan): string[] {
     ];
   }
   const items = [
-    `${plan.envelope_limit} envelopes/month`,
+    `${plan.envelope_limit} documents/month`,
     `${plan.sms_credits} SMS OTP credits/month`,
     plan.remove_watermark ? 'No Sayina watermark' : 'Sayina watermark included',
   ];
@@ -254,7 +254,7 @@ export default function SubscriptionPage() {
             </p>
             <h2 className="text-2xl font-bold">{subscription.plan_name}</h2>
             <p className="text-sm text-gray-300">
-              {limit >= 999999 ? `${used} envelopes used this month` : `${used} of ${limit} envelopes used this month`}
+              {limit >= 999999 ? `${used} documents used this month` : `${used} of ${limit} documents used this month`}
               {' · '}
               {subscription.sms_balance ?? subscription.sms_credits} SMS credits available
             </p>

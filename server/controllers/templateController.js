@@ -721,7 +721,7 @@ const createEnvelopeFromTemplate = async (req, res, next) => {
 
     res.status(201).json({
       success: true,
-      message: 'Envelope created from template successfully',
+      message: 'Document created from template successfully',
       data: {
         envelope_id: envelopeId,
         document_id: documentId,
@@ -750,7 +750,7 @@ const createTemplateFromEnvelope = async (req, res, next) => {
       .where({ id: envelopeId, org_id: orgId })
       .first();
     if (!envelope) {
-      return next(new ApiError(404, 'Envelope not found'));
+      return next(new ApiError(404, 'Document not found'));
     }
 
     const primaryDoc = await db('documents')
@@ -758,7 +758,7 @@ const createTemplateFromEnvelope = async (req, res, next) => {
       .orderBy('created_at', 'asc')
       .first();
     if (!primaryDoc) {
-      return next(new ApiError(404, 'No document found on this envelope'));
+      return next(new ApiError(404, 'No PDF file found on this document'));
     }
 
     const docFields = await db('fields')
@@ -774,7 +774,7 @@ const createTemplateFromEnvelope = async (req, res, next) => {
         id: templateId,
         org_id: orgId,
         name: templateName,
-        description: description || `Saved from envelope "${envelope.name}"`,
+        description: description || `Saved from document "${envelope.name}"`,
         category: 'general',
         file_path: primaryDoc.file_path,
         file_name: primaryDoc.name || `${templateName}.pdf`,

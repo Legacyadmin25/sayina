@@ -351,7 +351,7 @@ export default function AccountPage() {
                   onChange={e => setInviteForm(f => ({ ...f, role: e.target.value }))}
                   className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#D4A832] bg-white"
                 >
-                  <option value="user">User — can send and manage their own envelopes</option>
+                  <option value="user">User — can send and manage their own documents</option>
                   <option value="org_admin">Admin — full access including billing and team</option>
                 </select>
               </div>
@@ -454,8 +454,8 @@ export default function AccountPage() {
               <p className="text-sm text-gray-400 mt-0.5">
                 {subSummary
                   ? (subSummary.envelope_limit >= 999999
-                      ? `${subSummary.envelopes_used} envelopes used this month`
-                      : `${subSummary.envelopes_used} of ${subSummary.envelope_limit} envelopes used this month`)
+                      ? `${subSummary.envelopes_used} documents used this month`
+                      : `${subSummary.envelopes_used} of ${subSummary.envelope_limit} documents used this month`)
                   : 'View or upgrade your subscription'}
               </p>
             </div>
@@ -486,7 +486,7 @@ export default function AccountPage() {
               <p className="font-medium text-gray-900">
                 {subSummary ? `${subSummary.sms_balance} SMS OTP credits available` : 'Loading SMS balance...'}
               </p>
-              <p className="text-sm text-gray-400 mt-0.5">Each envelope can request OTP verification from signers</p>
+              <p className="text-sm text-gray-400 mt-0.5">Each document can request OTP verification from signers</p>
             </div>
             <Link href="/account/sms-topup">
               <button className="border border-gray-200 hover:border-[#D4A832] text-gray-700 hover:text-[#D4A832] font-medium px-4 py-2 rounded-lg text-sm transition-colors">

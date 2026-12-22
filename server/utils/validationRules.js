@@ -303,9 +303,9 @@ const envelopeValidation = {
   createEnvelope: [
     body('name')
       .notEmpty()
-      .withMessage('Envelope name is required')
+      .withMessage('Document name is required')
       .isLength({ max: 100 })
-      .withMessage('Envelope name cannot exceed 100 characters'),
+      .withMessage('Document name cannot exceed 100 characters'),
     body('message')
       .optional()
       .isLength({ max: 500 })
@@ -320,22 +320,22 @@ const envelopeValidation = {
   getEnvelope: [
     param('id')
       .notEmpty()
-      .withMessage('Envelope ID is required')
+      .withMessage('Document ID is required')
       .isUUID()
-      .withMessage('Invalid envelope ID format')
+      .withMessage('Invalid document ID format')
   ],
 
   // Update envelope validation
   updateEnvelope: [
     param('id')
       .notEmpty()
-      .withMessage('Envelope ID is required')
+      .withMessage('Document ID is required')
       .isUUID()
-      .withMessage('Invalid envelope ID format'),
+      .withMessage('Invalid document ID format'),
     body('name')
       .optional()
       .isLength({ max: 100 })
-      .withMessage('Envelope name cannot exceed 100 characters'),
+      .withMessage('Document name cannot exceed 100 characters'),
     body('message')
       .optional()
       .isLength({ max: 500 })
@@ -350,9 +350,9 @@ const envelopeValidation = {
   sendEnvelope: [
     param('id')
       .notEmpty()
-      .withMessage('Envelope ID is required')
+      .withMessage('Document ID is required')
       .isUUID()
-      .withMessage('Invalid envelope ID format')
+      .withMessage('Invalid document ID format')
   ]
 };
 
@@ -364,9 +364,9 @@ const signerValidation = {
   addSigner: [
     param('envelopeId')
       .notEmpty()
-      .withMessage('Envelope ID is required')
+      .withMessage('Document ID is required')
       .isUUID()
-      .withMessage('Invalid envelope ID format'),
+      .withMessage('Invalid document ID format'),
     body('name')
       .notEmpty()
       .withMessage('Signer name is required')

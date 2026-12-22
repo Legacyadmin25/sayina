@@ -399,9 +399,9 @@ const generateCertificateOfCompletion = async ({
   y = PAGE_H - 112;
 
   // 1. Envelope Summary
-  drawSectionTitle('1. Envelope Summary');
-  drawKeyValue('Envelope ID:', envelope.id || 'N/A');
-  drawKeyValue('Document Title:', envelope.name || 'Untitled Envelope');
+  drawSectionTitle('1. Document Summary');
+  drawKeyValue('Document ID:', envelope.id || 'N/A');
+  drawKeyValue('Document Title:', envelope.name || 'Untitled Document');
   drawKeyValue('Organization:', organization?.name || 'Sayina');
   drawKeyValue('Final Status:', String(envelope.status || 'completed').toUpperCase(), greenText);
   drawKeyValue('Created:', formatTimestamp(envelope.created_at));
@@ -549,7 +549,7 @@ const generateCertificateOfCompletion = async ({
     );
   });
 
-  pdfDoc.setTitle(`Certificate of Completion - ${safeText(envelope.name || 'Envelope', 120)}`);
+  pdfDoc.setTitle(`Certificate of Completion - ${safeText(envelope.name || 'Document', 120)}`);
   pdfDoc.setAuthor('Sayina E-Signature Platform');
   pdfDoc.setSubject('ECT Act 25 of 2002 & POPIA Certificate of Completion');
   pdfDoc.setProducer('Sayina E-Signature Platform');

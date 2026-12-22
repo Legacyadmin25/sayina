@@ -141,7 +141,7 @@ export default function Compliance() {
                 },
                 {
                   title: 'Right to Erasure',
-                  desc: 'Users can permanently delete their account and scrub personal information anytime from Account Settings → Delete My Account, while preserving envelope audit records required by law.',
+                  desc: 'Users can permanently delete their account and scrub personal information anytime from Account Settings → Delete My Account, while preserving document audit records required by law.',
                   icon: 'M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16',
                 },
               ].map((item) => (
@@ -167,7 +167,7 @@ export default function Compliance() {
                 <div className="text-primary-500 text-sm font-semibold uppercase tracking-wide mb-2">Tamper Evidence</div>
                 <h2 className="text-3xl font-bold text-secondary-900 mb-4">Comprehensive Audit Trail</h2>
                 <p className="text-secondary-600 mb-4">
-                  Every Sayina envelope generates a cryptographically secured audit trail — a legally admissible record of all events surrounding the signature process.
+                  Every Sayina document generates a cryptographically secured audit trail — a legally admissible record of all events surrounding the signature process.
                 </p>
                 <ul className="space-y-3">
                   {[
@@ -175,7 +175,7 @@ export default function Compliance() {
                     'IP address and device information of each signer',
                     'OTP verification via South African mobile numbers (+27)',
                     'Document hash before and after signing',
-                    'Downloadable Certificate of Completion per envelope',
+                    'Downloadable Certificate of Completion per document',
                   ].map((item) => (
                     <li key={item} className="flex items-start gap-3 text-secondary-600 text-sm">
                       <div className="bg-primary-100 text-primary-500 rounded-full w-5 h-5 flex items-center justify-center flex-shrink-0 mt-0.5 text-xs font-bold">✓</div>
@@ -188,7 +188,7 @@ export default function Compliance() {
                 <div className="bg-secondary-900 rounded-xl p-6 text-white font-mono text-sm space-y-3">
                   <div className="text-primary-400 font-bold mb-4">// Audit Trail Sample</div>
                   <div className="text-green-400">✓ <span className="text-secondary-300">2026-04-07 08:14:32 SAST</span></div>
-                  <div className="pl-4 text-secondary-400 text-xs">Envelope created by jay@legacybit.co.za</div>
+                  <div className="pl-4 text-secondary-400 text-xs">Document created by jay@legacybit.co.za</div>
                   <div className="text-green-400">✓ <span className="text-secondary-300">2026-04-07 08:15:01 SAST</span></div>
                   <div className="pl-4 text-secondary-400 text-xs">Sent to signer@example.co.za</div>
                   <div className="text-yellow-400">→ <span className="text-secondary-300">2026-04-07 09:02:17 SAST</span></div>

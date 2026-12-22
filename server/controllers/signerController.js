@@ -29,12 +29,12 @@ const addSigner = async (req, res, next) => {
       .first();
 
     if (!envelope) {
-      return next(new ApiError(404, 'Envelope not found or does not belong to your organization'));
+      return next(new ApiError(404, 'Document not found or does not belong to your organization'));
     }
 
     // Check if envelope is in draft status
     if (envelope.status !== 'draft') {
-      return next(new ApiError(400, 'Cannot add signers to an envelope that has already been sent'));
+      return next(new ApiError(400, 'Cannot add signers to a document that has already been sent'));
     }
 
     // Check if signer with same email already exists in this envelope
@@ -44,7 +44,7 @@ const addSigner = async (req, res, next) => {
       .first();
 
     if (existingSigner) {
-      return next(new ApiError(400, 'A signer with this email already exists in this envelope'));
+      return next(new ApiError(400, 'A signer with this email already exists on this document'));
     }
 
     // Validate role
@@ -144,7 +144,7 @@ const updateSigner = async (req, res, next) => {
 
     // Check if envelope is in draft status
     if (signer.envelope_status !== 'draft') {
-      return next(new ApiError(400, 'Cannot update signers in an envelope that has already been sent'));
+      return next(new ApiError(400, 'Cannot update signers on a document that has already been sent'));
     }
 
     // If email is being changed, check if another signer with same email already exists in this envelope
@@ -156,7 +156,7 @@ const updateSigner = async (req, res, next) => {
         .first();
 
       if (existingSigner) {
-        return next(new ApiError(400, 'Another signer with this email already exists in this envelope'));
+        return next(new ApiError(400, 'Another signer with this email already exists on this document'));
       }
     }
 
@@ -244,7 +244,7 @@ const deleteSigner = async (req, res, next) => {
 
     // Check if envelope is in draft status
     if (signer.envelope_status !== 'draft') {
-      return next(new ApiError(400, 'Cannot delete signers from an envelope that has already been sent'));
+      return next(new ApiError(400, 'Cannot delete signers from a document that has already been sent'));
     }
 
     // Delete fields associated with this signer
@@ -297,7 +297,7 @@ const getEnvelopeSigners = async (req, res, next) => {
       .first();
 
     if (!envelope) {
-      return next(new ApiError(404, 'Envelope not found or does not belong to your organization'));
+      return next(new ApiError(404, 'Document not found or does not belong to your organization'));
     }
 
     // Get signers
@@ -360,7 +360,7 @@ const sendReminder = async (req, res, next) => {
 
     // Check if envelope is in sent or in_progress status
     if (!['sent', 'in_progress'].includes(signer.envelope_status)) {
-      return next(new ApiError(400, 'Cannot send reminder for an envelope that is not active for signing'));
+      return next(new ApiError(400, 'Cannot send reminder for a document that is not active for signing'));
     }
 
     // Check if signer has already completed or exited
@@ -519,12 +519,12 @@ const validateToken = async (req, res, next) => {
       .first();
 
     if (!envelope) {
-      return next(new ApiError(404, 'Envelope not found'));
+      return next(new ApiError(404, 'Document not found'));
     }
 
     // Check if envelope is in valid status for signing
     if (!['sent', 'partially_signed'].includes(envelope.status)) {
-      return next(new ApiError(400, 'This envelope is not available for signing'));
+      return next(new ApiError(400, 'This document is not available for signing'));
     }
 
     // Check if signer has already signed

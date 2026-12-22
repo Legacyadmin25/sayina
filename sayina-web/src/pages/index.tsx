@@ -20,17 +20,17 @@ const DEMO_INKS = [
 ];
 
 const PLANS = [
-  { name: 'Free', price: 'R0', period: '/mo', summary: '5 envelopes · 5 SMS OTPs', cta: 'Start Free', href: '/auth/signup', featured: false },
-  { name: 'Starter', price: 'R150', period: '/mo', summary: '20 envelopes · 30 SMS OTPs · No watermark', cta: 'Choose Starter', href: '/auth/signup', featured: false },
-  { name: 'Basic', price: 'R350', period: '/mo', summary: '50 envelopes · 100 SMS OTPs · Branding & Bulk', cta: 'Choose Basic', href: '/auth/signup', featured: true },
-  { name: 'Professional', price: 'R750', period: '/mo', summary: '200 envelopes · 300 SMS OTPs · Priority Support', cta: 'Choose Pro', href: '/auth/signup', featured: false },
+  { name: 'Free', price: 'R0', period: '/mo', summary: '5 documents · 5 SMS OTPs', cta: 'Start Free', href: '/auth/signup', featured: false },
+  { name: 'Starter', price: 'R150', period: '/mo', summary: '20 documents · 30 SMS OTPs · No watermark', cta: 'Choose Starter', href: '/auth/signup', featured: false },
+  { name: 'Basic', price: 'R350', period: '/mo', summary: '50 documents · 100 SMS OTPs · Branding & Bulk', cta: 'Choose Basic', href: '/auth/signup', featured: true },
+  { name: 'Professional', price: 'R750', period: '/mo', summary: '200 documents · 300 SMS OTPs · Priority Support', cta: 'Choose Pro', href: '/auth/signup', featured: false },
   { name: 'Enterprise', price: 'Custom', period: '', summary: 'High-volume teams · Dedicated onboarding', cta: 'Contact Sales', href: '/contact', featured: false },
 ];
 
 const FAQS = [
   {
     q: 'Are Sayina signatures legally binding in South Africa?',
-    a: 'Yes. Sayina follows the Electronic Communications and Transactions (ECT) Act 25 of 2002 (s13) and POPIA. Every completed envelope captures signer consent, IP address, OTP verification, timestamps, pre/post SHA-256 hashes, and generates a downloadable Certificate of Completion.',
+    a: 'Yes. Sayina follows the Electronic Communications and Transactions (ECT) Act 25 of 2002 (s13) and POPIA. Every completed document captures signer consent, IP address, OTP verification, timestamps, pre/post SHA-256 hashes, and generates a downloadable Certificate of Completion.',
   },
   {
     q: 'Do my clients need a Sayina account to sign?',
@@ -402,7 +402,7 @@ export default function Home() {
           <div className="container mx-auto px-4 max-w-4xl text-center text-white">
             <h2 className="text-3xl font-bold mb-4">Ready to Send Your First Document Free?</h2>
             <p className="text-gray-300 text-base max-w-xl mx-auto mb-8">
-              Create your Sayina account in under a minute — includes 5 free envelopes and 5 free SMS OTP credits.
+              Create your Sayina account in under a minute — includes 5 free documents and 5 free SMS OTP credits.
             </p>
             <div className="flex flex-col sm:flex-row justify-center gap-3">
               <Link

@@ -617,8 +617,8 @@ const checkUsageThresholds = async () => {
                 user_id: admin.id,
                 org_id: org.org_id,
                 type: 'usage_alert',
-                title: `Envelope Usage at ${envelopePercentage}%`,
-                message: `Your organization has used ${envelopesUsed} of ${envelopeLimit} available envelopes (${envelopePercentage}%) for this billing period.`,
+                title: `Document Usage at ${envelopePercentage}%`,
+                message: `Your organization has used ${envelopesUsed} of ${envelopeLimit} available documents (${envelopePercentage}%) for this billing period.`,
                 is_read: false,
                 metadata: JSON.stringify({
                   resource_type: 'envelope',
@@ -632,17 +632,17 @@ const checkUsageThresholds = async () => {
 
               const emailHtml = renderBrandedEmail({
                 eyebrow: 'USAGE ALERT',
-                title: `Envelope usage reached ${envelopePercentage}%`,
+                title: `Document usage reached ${envelopePercentage}%`,
                 recipientName: admin.first_name || 'there',
-                introHtml: `<strong>${escapeHtml(org.org_name)}</strong> has used <strong>${envelopesUsed}</strong> of <strong>${envelopeLimit}</strong> available envelopes (${envelopePercentage}%) for this billing period.`,
+                introHtml: `<strong>${escapeHtml(org.org_name)}</strong> has used <strong>${envelopesUsed}</strong> of <strong>${envelopeLimit}</strong> available documents (${envelopePercentage}%) for this billing period.`,
                 details: [
                   { label: 'Organization', value: org.org_name },
-                  { label: 'Used', value: `${envelopesUsed} envelopes` },
-                  { label: 'Allowance', value: `${envelopeLimit} envelopes` },
-                  { label: 'Remaining', value: `${remaining} envelopes` },
+                  { label: 'Used', value: `${envelopesUsed} documents` },
+                  { label: 'Allowance', value: `${envelopeLimit} documents` },
+                  { label: 'Remaining', value: `${remaining} documents` },
                 ],
                 message: threshold === 100
-                  ? 'You have reached your monthly envelope limit. Upgrade your plan to continue sending envelopes immediately.'
+                  ? 'You have reached your monthly document limit. Upgrade your plan to continue sending documents immediately.'
                   : 'Consider upgrading your plan if you expect to exceed your limit before your next billing cycle.',
                 ctaLabel: 'View Subscription',
                 ctaUrl: `${baseClient}/account/subscription`,
@@ -651,7 +651,7 @@ const checkUsageThresholds = async () => {
 
               await sendEmail(
                 admin.email,
-                `Sayina: Envelope Usage at ${envelopePercentage}%`,
+                `Sayina: Document Usage at ${envelopePercentage}%`,
                 emailHtml
               );
             }

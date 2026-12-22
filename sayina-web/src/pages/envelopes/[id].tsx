@@ -141,11 +141,11 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 const EVENT_LABELS: Record<string, string> = {
-  envelope_created: 'Envelope created',
-  envelope_sent: 'Envelope sent',
+  envelope_created: 'Document created',
+  envelope_sent: 'Document sent',
   document_signed: 'Document signed',
   envelope_completed: 'All signatures completed',
-  envelope_cancelled: 'Envelope cancelled',
+  envelope_cancelled: 'Document cancelled',
   field_submitted: 'Fields submitted',
 };
 
@@ -209,7 +209,7 @@ export default function EnvelopeDetailPage() {
       setSigners(res.data.signers);
       setEvents(res.data.events);
     } catch (e: any) {
-      setError(e.message || 'Failed to load envelope');
+      setError(e.message || 'Failed to load document');
     } finally {
       setLoading(false);
     }
@@ -222,7 +222,7 @@ export default function EnvelopeDetailPage() {
       setShowCancelConfirm(false);
       await fetchEnvelope();
     } catch (e: any) {
-      setError(e.message || 'Failed to cancel envelope');
+      setError(e.message || 'Failed to cancel document');
     } finally {
       setCancelling(false);
     }
@@ -268,14 +268,14 @@ export default function EnvelopeDetailPage() {
   const canCancel = envelope && ['sent', 'in_progress', 'partially_signed'].includes(envelope.status);
 
   return (
-    <DashboardLayout title="Envelope Details" activePage="envelopes">
+    <DashboardLayout title="Document Details" activePage="envelopes">
       {/* Back link */}
       <div className="mb-4">
         <Link href="/envelopes" className="text-sm text-primary-600 hover:text-primary-800 flex items-center gap-1">
           <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
             <path fillRule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clipRule="evenodd" />
           </svg>
-          Back to Envelopes
+          Back to Documents
         </Link>
       </div>
 
@@ -283,7 +283,7 @@ export default function EnvelopeDetailPage() {
         <Card>
           <CardContent className="py-12 text-center">
             <div className="animate-spin h-8 w-8 border-4 border-primary-200 border-t-primary-600 rounded-full mx-auto mb-3" />
-            <p className="text-secondary-500 text-sm">Loading envelope...</p>
+            <p className="text-secondary-500 text-sm">Loading document...</p>
           </CardContent>
         </Card>
       )}
@@ -303,7 +303,7 @@ export default function EnvelopeDetailPage() {
           {justSent && (
             <div className="bg-[#FEF8E2] border border-[#D4A832] rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="text-sm text-[#1a1a1a]">
-                <strong className="font-bold">Envelope sent!</strong> Email invitations are on the way — tap <strong>WhatsApp</strong> or <strong>Copy Link</strong> below to get it signed even faster.
+                <strong className="font-bold">Document sent!</strong> Email invitations are on the way — tap <strong>WhatsApp</strong> or <strong>Copy Link</strong> below to get it signed even faster.
               </div>
             </div>
           )}
@@ -366,7 +366,7 @@ export default function EnvelopeDetailPage() {
                   onClick={() => setShowCancelConfirm(true)}
                   className="text-red-600 border-red-300 hover:bg-red-50"
                 >
-                  Cancel Envelope
+                  Cancel Document
                 </Button>
               )}
             </div>
@@ -376,7 +376,7 @@ export default function EnvelopeDetailPage() {
           {showCancelConfirm && (
             <Card className="border-red-200 bg-red-50">
               <CardContent className="py-4">
-                <p className="text-red-800 font-medium mb-2">Are you sure you want to cancel this envelope?</p>
+                <p className="text-red-800 font-medium mb-2">Are you sure you want to cancel this document?</p>
                 <p className="text-red-600 text-sm mb-4">This will cancel all pending signatures. Signers who haven't signed yet will no longer be able to do so.</p>
                 <div className="flex gap-2">
                   <Button
@@ -384,7 +384,7 @@ export default function EnvelopeDetailPage() {
                     onClick={() => setShowCancelConfirm(false)}
                     disabled={cancelling}
                   >
-                    Keep Envelope
+                    Keep Document
                   </Button>
                   <Button
                     onClick={handleCancel}

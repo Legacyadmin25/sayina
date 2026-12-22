@@ -55,7 +55,7 @@ const downloadSignedDocument = async (req, res, next) => {
 
     const envelope = await db('envelopes').where('id', envelopeId).first();
     if (!envelope) {
-      throw new ApiError(404, 'Envelope not found');
+      throw new ApiError(404, 'Document not found');
     }
 
     if (!(await checkEnvelopeAccess(envelope, req))) {
@@ -63,14 +63,14 @@ const downloadSignedDocument = async (req, res, next) => {
     }
 
     if (envelope.status !== 'completed') {
-      throw new ApiError(400, 'This envelope has not been fully signed yet');
+      throw new ApiError(400, 'This document has not been fully signed yet');
     }
 
     const documents = await db('documents')
       .where('envelope_id', envelopeId)
       .orderBy('created_at', 'asc');
     if (documents.length === 0) {
-      throw new ApiError(404, 'No documents found in this envelope');
+      throw new ApiError(404, 'No PDF files found in this document');
     }
 
     const primaryDocument = documents[0];
@@ -166,7 +166,7 @@ const downloadCertificateOfCompletion = async (req, res, next) => {
 
     const envelope = await db('envelopes').where('id', envelopeId).first();
     if (!envelope) {
-      throw new ApiError(404, 'Envelope not found');
+      throw new ApiError(404, 'Document not found');
     }
 
     if (!(await checkEnvelopeAccess(envelope, req))) {
@@ -174,7 +174,7 @@ const downloadCertificateOfCompletion = async (req, res, next) => {
     }
 
     if (envelope.status !== 'completed') {
-      throw new ApiError(400, 'Certificate of Completion is only available for completed envelopes');
+      throw new ApiError(400, 'Certificate of Completion is only available for completed documents');
     }
 
     const documents = await db('documents')
@@ -238,7 +238,7 @@ const downloadCertificateOfCompletion = async (req, res, next) => {
       user_agent: req.headers['user-agent'] || null
     });
 
-    const downloadName = `Certificate_${safeFilename(envelope.name, 'envelope')}.pdf`;
+    const downloadName = `Certificate_${safeFilename(envelope.name, 'document')}.pdf`;
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
     res.setHeader('Cache-Control', 'private, no-store');

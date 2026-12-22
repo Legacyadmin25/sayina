@@ -7,7 +7,7 @@ const tiers = [
     name: 'Free',
     price: 'R0',
     period: 'forever',
-    envelopes: '5 envelopes/mo · 5 SMS credits',
+    envelopes: '5 documents/mo · 5 SMS credits',
     features: [
       'Email & OTP signing',
       'Certificate of Completion',
@@ -22,7 +22,7 @@ const tiers = [
     name: 'Starter',
     price: 'R150',
     period: 'per month',
-    envelopes: '20 envelopes/mo · 30 SMS credits',
+    envelopes: '20 documents/mo · 30 SMS credits',
     features: [
       'Everything in Free',
       'No Sayina watermark',
@@ -37,7 +37,7 @@ const tiers = [
     name: 'Basic',
     price: 'R350',
     period: 'per month',
-    envelopes: '50 envelopes/mo · 100 SMS credits',
+    envelopes: '50 documents/mo · 100 SMS credits',
     features: [
       'Everything in Starter',
       'Custom branding',
@@ -52,7 +52,7 @@ const tiers = [
     name: 'Professional',
     price: 'R750',
     period: 'per month',
-    envelopes: '200 envelopes/mo · 300 SMS credits',
+    envelopes: '200 documents/mo · 300 SMS credits',
     features: [
       'Everything in Basic',
       'API access',
@@ -70,7 +70,7 @@ const tiers = [
     envelopes: 'High-volume custom limits',
     features: [
       'Everything in Professional',
-      'Custom SMS & envelope volumes',
+      'Custom SMS & document volumes',
       'Dedicated onboarding & SLA',
       'Direct account manager',
     ],
@@ -95,7 +95,7 @@ export default function Pricing() {
           <div className="container mx-auto px-4 text-center">
             <h1 className="text-4xl font-bold text-secondary-900 mb-4">Simple, Transparent ZAR Pricing</h1>
             <p className="text-lg text-secondary-600 max-w-2xl mx-auto">
-              Start free with 5 envelopes per month. No hidden fees. Cancel anytime. Built for South African businesses.
+              Start free with 5 documents per month. No hidden fees. Cancel anytime. Built for South African businesses.
             </p>
           </div>
         </section>
