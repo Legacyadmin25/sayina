@@ -11,11 +11,13 @@ export function submitPayfastCheckout(
   form.style.display = 'none';
 
   Object.entries(paymentData).forEach(([key, value]) => {
-    if (value === undefined || value === null || String(value) === '') return;
+    if (value === undefined || value === null) return;
+    const trimmed = String(value).trim();
+    if (!trimmed) return;
     const input = document.createElement('input');
     input.type = 'hidden';
     input.name = key;
-    input.value = String(value);
+    input.value = trimmed;
     form.appendChild(input);
   });
 

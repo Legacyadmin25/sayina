@@ -6,6 +6,7 @@
  * security posture (no public /uploads, active request validation, trust proxy).
  */
 
+const crypto = require('crypto');
 const request = require('supertest');
 const { PDFDocument } = require('pdf-lib');
 
@@ -17,11 +18,13 @@ const {
   generateCertificateOfCompletion,
 } = require('../server/services/pdfSigningService');
 const {
+  buildItnParamString,
   generateSignature,
   validateSignature,
   generateOneTimePaymentUrl,
   generateSubscriptionUrl,
 } = require('../server/services/paymentService');
+const { isValidPayfastIp } = require('../server/controllers/webhookController');
 const {
   buildKey,
   uploadBuffer,
@@ -172,6 +175,50 @@ describe('PayFast Signature & Checkout Security', () => {
 
     const bad = await generateOneTimePaymentUrl({ amount: 0, itemName: 'Bad', email: 'test@sayina.co.za' });
     expect(bad.success).toBe(false);
+  });
+
+  test('PayFast ITN IP validation allows legacy & AS328501 ranges and rejects untrusted IPs', async () => {
+    const allowed = [
+      '197.97.145.148',
+      '41.74.179.200',
+      '102.216.36.12',
+      '102.216.37.45',
+      '102.64.112.99',
+      '144.126.193.139',
+      '::ffff:102.216.36.12',
+    ];
+    for (const ip of allowed) {
+      expect(await isValidPayfastIp(ip, { skipDns: true })).toBe(true);
+    }
+
+    const rejected = ['8.8.8.8', '197.64.244.17', ''];
+    for (const ip of rejected) {
+      expect(await isValidPayfastIp(ip, { skipDns: true })).toBe(false);
+    }
+  });
+
+  test('validateSignature accepts official PayFast ITN payload with blank fields and rejects tampered amounts', () => {
+    const passphrase = 'test-passphrase-secret';
+    const itn = {
+      m_payment_id: 'tx-itn-1',
+      pf_payment_id: '123456',
+      payment_status: 'COMPLETE',
+      item_name: 'Starter Plan - Test Org',
+      item_description: '',
+      amount_gross: '150.00',
+      amount_fee: '-5.75',
+      amount_net: '144.25',
+      custom_str1: 'org-uuid',
+      custom_str2: 'subscription',
+      custom_str3: 'plan-uuid',
+      custom_str4: '',
+      merchant_id: '10000100',
+    };
+    const paramStr = `${buildItnParamString(itn)}&passphrase=${encodeURIComponent(passphrase).replace(/%20/g, '+')}`;
+    const signature = crypto.createHash('md5').update(paramStr).digest('hex');
+
+    expect(validateSignature({ ...itn, signature }, passphrase)).toBe(true);
+    expect(validateSignature({ ...itn, amount_gross: '1.00', signature }, passphrase)).toBe(false);
   });
 });
 

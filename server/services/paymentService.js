@@ -13,13 +13,28 @@ const pfEncode = (value) =>
     .replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
 /**
- * Build PayFast parameter string preserving EXACT key order (required for checkout & ITN).
+ * Build PayFast parameter string preserving EXACT key order (non-empty values for checkout forms).
  */
 const buildOrderedParamString = (data) => {
   return Object.keys(data)
     .filter((key) => key !== 'signature' && data[key] !== undefined && data[key] !== null && String(data[key]).trim() !== '')
     .map((key) => `${key}=${pfEncode(data[key])}`)
     .join('&');
+};
+
+/**
+ * Build PayFast ITN parameter string per official PayFast spec:
+ * preserves exact incoming order including blank fields, stops at 'signature'.
+ */
+const buildItnParamString = (data) => {
+  const parts = [];
+  for (const key of Object.keys(data || {})) {
+    if (key === 'signature') break;
+    const raw = data[key];
+    const value = raw === undefined || raw === null ? '' : String(raw);
+    parts.push(`${key}=${pfEncode(value)}`);
+  }
+  return parts.join('&');
 };
 
 /**
@@ -52,13 +67,23 @@ const generateApiSignature = (data) => {
 };
 
 /**
- * Validate PayFast signature for webhook notifications.
+ * Validate PayFast signature for webhook notifications (supports ITNs with blank fields
+ * and checkout-ordered payloads, always requiring exact MD5 + passphrase).
  */
-const validateSignature = (data) => {
+const validateSignature = (data, passphraseOverride = undefined) => {
   if (!data || !data.signature) return false;
   const received = String(data.signature).trim().toLowerCase();
-  const calculated = generateSignature(data).toLowerCase();
-  return received === calculated;
+  const passphrase = passphraseOverride !== undefined ? passphraseOverride : process.env.PAYFAST_PASSPHRASE;
+  const hashParamString = (paramStr) => {
+    const sigStr = passphrase && String(passphrase).trim() !== ''
+      ? `${paramStr}&passphrase=${pfEncode(passphrase)}`
+      : paramStr;
+    return crypto.createHash('md5').update(sigStr).digest('hex').toLowerCase();
+  };
+  return (
+    received === hashParamString(buildItnParamString(data)) ||
+    received === hashParamString(buildOrderedParamString(data))
+  );
 };
 
 /**
@@ -72,7 +97,7 @@ const verifyPayfastServerValidation = async (data) => {
     const validateUrl = process.env.PAYFAST_SANDBOX === 'true'
       ? 'https://sandbox.payfast.co.za/eng/query/validate'
       : 'https://www.payfast.co.za/eng/query/validate';
-    const body = buildOrderedParamString(data);
+    const body = buildItnParamString(data);
     const response = await axios.post(validateUrl, body, {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       timeout: 15000
@@ -533,6 +558,7 @@ const processPaymentNotification = async (data) => {
 };
 
 module.exports = {
+  buildItnParamString,
   generateSignature,
   generateApiSignature,
   validateSignature,
