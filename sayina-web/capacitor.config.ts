@@ -14,6 +14,7 @@ interface CapacitorConfigLocal {
     url?: string;
     cleartext?: boolean;
     androidScheme?: 'https' | 'http';
+    allowNavigation?: string[];
   };
   ios?: {
     scheme?: string;
@@ -31,9 +32,10 @@ const config: CapacitorConfigLocal = {
   appName: 'Sayina',
   webDir: 'capacitor-web',
   server: {
-    url: process.env.CAPACITOR_SERVER_URL || 'https://sayina.co.za',
+    url: process.env.CAPACITOR_SERVER_URL || 'https://www.sayina.co.za',
     cleartext: false,
     androidScheme: 'https',
+    allowNavigation: ['sayina.co.za', 'www.sayina.co.za', '*.sayina.co.za'],
   },
   ios: {
     scheme: 'Sayina',
