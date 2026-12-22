@@ -12,7 +12,7 @@ The workflow [build-mobile.yml](../.github/workflows/build-mobile.yml) builds yo
 2. Select **Build Sayina Mobile Apps** → click **Run workflow**
 3. Choose branch `feature/mobile-polish` (or `main`) and target `android` (or `all` to also verify iOS compilation on macOS)
 4. Download:
-   - **`sayina-android-debug-apk`** (`app-debug.apk`) — install directly on any Android phone for testing
+   - **`sayina-android-apk`** (`Sayina.apk`, signed release APK) — install directly on any Android phone for testing
    - **`sayina-android-release-aab`** (`app-release.aab`) — upload bundle for Google Play Console
 
 ---
