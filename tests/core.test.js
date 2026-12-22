@@ -33,6 +33,7 @@ const { renderBrandedEmail } = require('../server/services/emailService');
 const {
   convertBoxToFieldCoords,
   deduplicateFields,
+  isTransientGeminiError,
 } = require('../server/services/aiFieldDetectionService');
 
 afterAll(async () => {
@@ -325,5 +326,11 @@ describe('AI Field Detection Coordinate Mapping', () => {
     expect(deduped).toHaveLength(2);
     expect(deduped[0].label).toBe('Full Name');
     expect(deduped[1].label).toBe('ID Number');
+  });
+
+  test('classifies transient Gemini 503/429 errors for retry & model fallback', () => {
+    expect(isTransientGeminiError({ status: 503, message: 'high demand' })).toBe(true);
+    expect(isTransientGeminiError({ message: '429 rate limit exceeded' })).toBe(true);
+    expect(isTransientGeminiError({ status: 401, message: 'API key not valid' })).toBe(false);
   });
 });

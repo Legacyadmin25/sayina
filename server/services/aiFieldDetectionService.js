@@ -9,8 +9,18 @@
  */
 
 const DEFAULT_MODEL = process.env.GEMINI_MODEL || 'gemini-4-hydrogen';
+const FALLBACK_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-4-neon'];
 const ALLOWED_TYPES = new Set(['text', 'signature', 'initials', 'date', 'checkbox']);
 const MAX_FIELDS_PER_PAGE = 60;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const isTransientGeminiError = (err) => {
+  const status = Number(err?.status || err?.statusCode || err?.code || 0);
+  if ([503, 429, 500].includes(status)) return true;
+  const msg = String(err?.message || err || '');
+  return /503|429|UNAVAILABLE|high demand|overloaded|temporarily|rate limit/i.test(msg);
+};
 
 const FIELD_DETECTION_SCHEMA = {
   type: 'object',
@@ -203,29 +213,64 @@ async function detectFormFieldsOnPage({
 
   const { GoogleGenAI } = await import('@google/genai');
   const ai = new GoogleGenAI({ apiKey: getApiKey() });
-  const model = (process.env.GEMINI_MODEL || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+  const preferredModel = (process.env.GEMINI_MODEL || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+  const candidateModels = [preferredModel, ...FALLBACK_MODELS].filter(
+    (m, idx, arr) => m && arr.indexOf(m) === idx
+  );
 
-  const interaction = await ai.interactions.create({
-    model,
-    store: false,
-    input: [
-      {
-        type: 'image',
-        data: cleanBase64,
-        mime_type: mimeType,
-        resolution: 'high',
-      },
-      {
-        type: 'text',
-        text: DETECTION_PROMPT,
-      },
-    ],
-    response_format: {
-      type: 'text',
-      mime_type: 'application/json',
-      schema: FIELD_DETECTION_SCHEMA,
-    },
-  });
+  let interaction = null;
+  let lastError = null;
+  let usedModel = preferredModel;
+
+  for (const model of candidateModels) {
+    let shouldFallback = false;
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        interaction = await ai.interactions.create({
+          model,
+          store: false,
+          input: [
+            {
+              type: 'image',
+              data: cleanBase64,
+              mime_type: mimeType,
+              resolution: 'high',
+            },
+            {
+              type: 'text',
+              text: DETECTION_PROMPT,
+            },
+          ],
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: FIELD_DETECTION_SCHEMA,
+          },
+        });
+        usedModel = model;
+        break;
+      } catch (err) {
+        lastError = err;
+        if (!isTransientGeminiError(err)) {
+          throw err;
+        }
+        if (attempt === 1) {
+          console.warn(`[aiFieldDetection] Model ${model} transient error (${err.message}); retrying in 1s...`);
+          await sleep(1000);
+        } else {
+          console.warn(`[aiFieldDetection] Model ${model} unavailable (${err.message}); falling back...`);
+          shouldFallback = true;
+        }
+      }
+    }
+    if (interaction) break;
+    if (!shouldFallback) break;
+  }
+
+  if (!interaction) {
+    throw lastError || new Error('AI field detection is temporarily unavailable.');
+  }
+  console.log(`[aiFieldDetection] Page ${pageNumber} scanned with ${usedModel}`);
 
   const rawText = extractJsonText(interaction?.output_text);
   if (!rawText) {
@@ -266,6 +311,7 @@ async function detectFormFieldsOnPage({
 
 module.exports = {
   isAiConfigured,
+  isTransientGeminiError,
   convertBoxToFieldCoords,
   deduplicateFields,
   detectFormFieldsOnPage,
