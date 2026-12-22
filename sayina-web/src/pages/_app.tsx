@@ -6,6 +6,7 @@ import ToastProvider from '@/components/ui/ToastProvider';
 import OfflineIndicator from '@/components/pwa/OfflineIndicator';
 import InstallPrompt from '@/components/pwa/InstallPrompt';
 import { initSyncListener } from '@/utils/syncManager';
+import { initNativeShell } from '@/lib/capacitor';
 
 export default function App({ Component, pageProps }: AppProps) {
   const [queryClient] = useState(() => new QueryClient({
@@ -23,6 +24,8 @@ export default function App({ Component, pageProps }: AppProps) {
     if (typeof window !== 'undefined') {
       // Initialize the sync listener to handle background sync operations
       initSyncListener();
+      // Configure native Capacitor shell (status bar, splash, back button, deep links)
+      void initNativeShell();
     }
   }, []);
 

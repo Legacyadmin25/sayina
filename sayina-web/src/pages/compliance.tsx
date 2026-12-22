@@ -135,8 +135,8 @@ export default function Compliance() {
                   icon: 'M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z',
                 },
                 {
-                  title: 'SA Storage & POPIA s72 Safeguards',
-                  desc: 'Uploaded PDFs, signed contracts, and Certificates of Completion are stored encrypted (AES-256) in AWS Cape Town (af-south-1). Application hosting and transactional email operate on vetted global cloud providers (Vercel, Railway, Resend) under POPIA Section 72 safeguards.',
+                  title: 'Encrypted Cloud Storage & POPIA s72 Safeguards',
+                  desc: 'Uploaded PDFs, signed contracts, and Certificates of Completion are stored encrypted (AES-256) in AWS EU (Stockholm, eu-north-1) under GDPR adequacy and POPIA Section 72 safeguards. The API and database run on a dedicated Linux VPS, with Vercel web hosting and Resend transactional email.',
                   icon: 'M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01',
                 },
                 {

@@ -58,8 +58,8 @@ export default function Security() {
                   icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2',
                 },
                 {
-                  title: 'South African Document Residency',
-                  desc: 'Documents are stored in AWS Cape Town (af-south-1). Application compute and email delivery run on vetted international cloud providers under POPIA s72 safeguards.',
+                  title: 'Encrypted Document Storage (POPIA s72)',
+                  desc: 'Documents and Certificates of Completion are stored encrypted (AES-256) in AWS EU (Stockholm, eu-north-1) under GDPR adequacy and POPIA Section 72 safeguards, with dedicated VPS compute and Resend transactional email.',
                   icon: 'M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064',
                 },
                 {

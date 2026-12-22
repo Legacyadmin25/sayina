@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Sayina</string>
+    <string name="title_activity_main">Sayina</string>
+    <string name="package_name">za.co.sayina.app</string>
+    <string name="custom_url_scheme">za.co.sayina.app</string>
+</resources>

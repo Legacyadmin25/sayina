@@ -29,7 +29,7 @@ interface CapacitorConfigLocal {
 const config: CapacitorConfigLocal = {
   appId: 'za.co.sayina.app',
   appName: 'Sayina',
-  webDir: 'out',
+  webDir: 'capacitor-web',
   server: {
     url: process.env.CAPACITOR_SERVER_URL || 'https://sayina.co.za',
     cleartext: false,
@@ -41,18 +41,18 @@ const config: CapacitorConfigLocal = {
   },
   android: {
     allowMixedContent: false,
-    backgroundColor: '#1A1A1A',
+    backgroundColor: '#141414',
   },
   plugins: {
     SplashScreen: {
       launchShowDuration: 1500,
-      backgroundColor: '#1A1A1A',
+      backgroundColor: '#141414',
       androidSplashResourceName: 'splash',
       showSpinner: false,
     },
     StatusBar: {
       style: 'DARK',
-      backgroundColor: '#1A1A1A',
+      backgroundColor: '#141414',
     },
     PushNotifications: {
       presentationOptions: ['badge', 'sound', 'alert'],

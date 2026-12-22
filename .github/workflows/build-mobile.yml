@@ -1,0 +1,120 @@
+name: Build Sayina Mobile Apps
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Which platform to build
+        required: true
+        default: android
+        type: choice
+        options:
+          - android
+          - ios
+          - all
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  android:
+    name: Build Android APK & AAB
+    if: github.event_name == 'push' || inputs.target == 'android' || inputs.target == 'all'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install sayina-web dependencies
+        working-directory: sayina-web
+        run: npm install --legacy-peer-deps
+
+      - name: Sync Capacitor Android project
+        working-directory: sayina-web
+        run: npx cap sync android
+
+      - name: Decode Android release keystore (optional)
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > /tmp/sayina-release.keystore
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "No ANDROID_KEYSTORE_BASE64 secret set; building unsigned release AAB + debug APK."
+          fi
+
+      - name: Build Android Debug APK (installable for testing)
+        working-directory: sayina-web/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Build Android Release AAB (Google Play bundle)
+        working-directory: sayina-web/android
+        env:
+          SIGNING_STORE_FILE: ${{ steps.keystore.outputs.signed == 'true' && '/tmp/sayina-release.keystore' || '' }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew bundleRelease
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sayina-android-debug-apk
+          path: sayina-web/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Upload Release AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: sayina-android-release-aab
+          path: sayina-web/android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+  ios:
+    name: Verify iOS Xcode Build
+    if: github.event_name == 'push' || inputs.target == 'ios' || inputs.target == 'all'
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install sayina-web dependencies
+        working-directory: sayina-web
+        run: npm install --legacy-peer-deps
+
+      - name: Sync Capacitor iOS project
+        working-directory: sayina-web
+        run: npx cap sync ios
+
+      - name: Install CocoaPods & Build iOS (unsigned check)
+        working-directory: sayina-web/ios/App
+        run: |
+          if [ -f Podfile ]; then
+            pod install --repo-update
+            xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO build
+          else
+            xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO build
+          fi
