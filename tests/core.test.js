@@ -220,6 +220,27 @@ describe('PayFast Signature & Checkout Security', () => {
     expect(validateSignature({ ...itn, signature }, passphrase)).toBe(true);
     expect(validateSignature({ ...itn, amount_gross: '1.00', signature }, passphrase)).toBe(false);
   });
+
+  test('sanitizes non-ASCII characters (like Starter plan em-dash) and omits empty keys before signing', async () => {
+    const res = await generateSubscriptionUrl({
+      amount: 150,
+      itemName: 'Starter Plan - Test Org',
+      itemDescription: 'Perfect for individuals and small businesses — no Sayina watermark',
+      email: 'test@sayina.co.za',
+      firstName: '  Jacques  ',
+      lastName: '',
+      mPaymentId: 'tx-san-1',
+      customStr1: 'org-1',
+      customStr2: 'subscription',
+      customStr3: 'plan-1',
+    });
+
+    expect(res.success).toBe(true);
+    expect(res.paymentData.item_description).toBe('Perfect for individuals and small businesses - no Sayina watermark');
+    expect(res.paymentData.name_first).toBe('Jacques');
+    expect('name_last' in res.paymentData).toBe(false);
+    expect(validateSignature(res.paymentData)).toBe(true);
+  });
 });
 
 describe('Storage Service', () => {

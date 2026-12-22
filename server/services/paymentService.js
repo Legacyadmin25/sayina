@@ -13,6 +13,33 @@ const pfEncode = (value) =>
     .replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
 /**
+ * Normalize free-text fields to clean ASCII so PayFast's checkout MD5 validator
+ * never rejects Unicode dashes (e.g. '—') or control characters.
+ */
+const sanitizePayfastText = (value, maxLen = 255) =>
+  String(value || '')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/[^\x20-\x7E]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+
+/**
+ * Trim every value and drop blank/undefined/null entries while preserving exact PayFast key order.
+ */
+const compactPayfastData = (rawData) => {
+  const cleaned = {};
+  for (const key of Object.keys(rawData)) {
+    const val = rawData[key];
+    if (val === undefined || val === null) continue;
+    const trimmed = String(val).trim();
+    if (!trimmed) continue;
+    cleaned[key] = trimmed;
+  }
+  return cleaned;
+};
+
+/**
  * Build PayFast parameter string preserving EXACT key order (non-empty values for checkout forms).
  */
 const buildOrderedParamString = (data) => {
@@ -143,24 +170,24 @@ const generateOneTimePaymentUrl = async (paymentData) => {
     const baseClient = process.env.APP_URL || process.env.CLIENT_URL || 'https://sayina.co.za';
     const baseApi = process.env.API_URL || 'https://api.sayina.co.za';
 
-    // Exact PayFast field order
-    const data = {
+    // Exact PayFast field order (sanitized to ASCII & compacted before signing)
+    const data = compactPayfastData({
       merchant_id: process.env.PAYFAST_MERCHANT_ID || '',
       merchant_key: process.env.PAYFAST_MERCHANT_KEY || '',
       return_url: returnUrl || `${baseClient}/account/sms-topup?status=success`,
       cancel_url: cancelUrl || `${baseClient}/account/sms-topup?status=cancelled`,
       notify_url: notifyUrl || `${baseApi}/api/v1/webhooks/payfast`,
-      name_first: firstName || '',
-      name_last: lastName || '',
+      name_first: sanitizePayfastText(firstName, 100),
+      name_last: sanitizePayfastText(lastName, 100),
       email_address: email,
       m_payment_id: mPaymentId || transactionId || customStr1 || '',
       amount: numericAmount.toFixed(2),
-      item_name: itemName,
-      item_description: itemDescription || '',
+      item_name: sanitizePayfastText(itemName, 100),
+      item_description: sanitizePayfastText(itemDescription, 255),
       custom_str1: customStr1 || '',
       custom_str2: customStr2 || '',
       custom_str3: customStr3 || ''
-    };
+    });
 
     data.signature = generateSignature(data);
 
@@ -215,20 +242,24 @@ const generateSubscriptionUrl = async (subscriptionData) => {
     const baseClient = process.env.APP_URL || process.env.CLIENT_URL || 'https://sayina.co.za';
     const baseApi = process.env.API_URL || 'https://api.sayina.co.za';
 
-    // Exact PayFast field order
-    const data = {
+    if (process.env.PAYFAST_SANDBOX !== 'true' && !String(process.env.PAYFAST_PASSPHRASE || '').trim()) {
+      console.warn('[PayFast] Warning: PAYFAST_PASSPHRASE is empty in live mode. PayFast requires a passphrase for subscriptions.');
+    }
+
+    // Exact PayFast field order (sanitized to ASCII & compacted before signing)
+    const data = compactPayfastData({
       merchant_id: process.env.PAYFAST_MERCHANT_ID || '',
       merchant_key: process.env.PAYFAST_MERCHANT_KEY || '',
       return_url: returnUrl || `${baseClient}/account/subscription?status=success`,
       cancel_url: cancelUrl || `${baseClient}/account/subscription?status=cancelled`,
       notify_url: notifyUrl || `${baseApi}/api/v1/webhooks/payfast`,
-      name_first: firstName || '',
-      name_last: lastName || '',
+      name_first: sanitizePayfastText(firstName, 100),
+      name_last: sanitizePayfastText(lastName, 100),
       email_address: email,
       m_payment_id: mPaymentId || transactionId || customStr1 || '',
       amount: numericAmount.toFixed(2),
-      item_name: itemName,
-      item_description: itemDescription || '',
+      item_name: sanitizePayfastText(itemName, 100),
+      item_description: sanitizePayfastText(itemDescription, 255),
       custom_str1: customStr1 || '',
       custom_str2: customStr2 || '',
       custom_str3: customStr3 || '',
@@ -237,7 +268,7 @@ const generateSubscriptionUrl = async (subscriptionData) => {
       recurring_amount: numericAmount.toFixed(2),
       frequency: String(frequency || 3), // 3 = Monthly
       cycles: String(cycles || 0) // 0 = Indefinite
-    };
+    });
 
     data.signature = generateSignature(data);
 
