@@ -195,30 +195,58 @@ export default function SignEnvelope() {
     }
   };
 
+  const signingMetaHead = (
+    <Head>
+      <title>Document Ready for Your Signature — Sayina</title>
+      <meta
+        name="description"
+        content="Tap to review and sign your document securely. ECT Act 25 of 2002 & POPIA compliant e-signature."
+      />
+      <meta key="og:title" property="og:title" content="Document Ready for Your Signature — Sayina" />
+      <meta
+        key="og:description"
+        property="og:description"
+        content="Tap to review and sign your document securely. ECT Act 25 of 2002 & POPIA compliant e-signature."
+      />
+      <meta key="twitter:title" name="twitter:title" content="Document Ready for Your Signature — Sayina" />
+      <meta
+        key="twitter:description"
+        name="twitter:description"
+        content="Tap to review and sign your document securely. ECT Act 25 of 2002 & POPIA compliant e-signature."
+      />
+    </Head>
+  );
+
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-[#D4A832] border-t-transparent mb-4" />
-          <h2 className="text-lg font-semibold text-gray-800">Loading document...</h2>
+      <>
+        {signingMetaHead}
+        <div className="min-h-screen flex items-center justify-center bg-gray-50">
+          <div className="text-center">
+            <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-[#D4A832] border-t-transparent mb-4" />
+            <h2 className="text-lg font-semibold text-gray-800">Loading document...</h2>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 p-4">
-        <Card className="max-w-md w-full border-t-4 border-t-[#D4A832]">
-          <CardHeader>
-            <CardTitle className="text-red-600">Unable to Open Signing Link</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-gray-600 mb-4">{error}</p>
-            <Button onClick={() => router.push('/')}>Return to Homepage</Button>
-          </CardContent>
-        </Card>
-      </div>
+      <>
+        {signingMetaHead}
+        <div className="min-h-screen flex items-center justify-center bg-gray-50 p-4">
+          <Card className="max-w-md w-full border-t-4 border-t-[#D4A832]">
+            <CardHeader>
+              <CardTitle className="text-red-600">Unable to Open Signing Link</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-gray-600 mb-4">{error}</p>
+              <Button onClick={() => router.push('/')}>Return to Homepage</Button>
+            </CardContent>
+          </Card>
+        </div>
+      </>
     );
   }
 
@@ -227,7 +255,7 @@ export default function SignEnvelope() {
   if (showComplianceConsent) {
     return (
       <>
-        <Head><title>Sign Document | Sayina</title></Head>
+        {signingMetaHead}
         <div className="min-h-screen bg-gray-50">
           <header className="bg-[#1a1a1a] text-white px-6 py-4 flex items-center gap-3">
             <span className="font-bold text-[#D4A832] text-xl tracking-tight">SAYINA</span>
@@ -253,6 +281,18 @@ export default function SignEnvelope() {
       <Head>
         <title>Sign: {signingData.envelope.name} | Sayina</title>
         <meta name="description" content="Sign your document securely with Sayina" />
+        <meta key="og:title" property="og:title" content="Document Ready for Your Signature — Sayina" />
+        <meta
+          key="og:description"
+          property="og:description"
+          content="Tap to review and sign your document securely. ECT Act 25 of 2002 & POPIA compliant e-signature."
+        />
+        <meta key="twitter:title" name="twitter:title" content="Document Ready for Your Signature — Sayina" />
+        <meta
+          key="twitter:description"
+          name="twitter:description"
+          content="Tap to review and sign your document securely. ECT Act 25 of 2002 & POPIA compliant e-signature."
+        />
       </Head>
       {showWatermark && <Watermark show={true} />}
 

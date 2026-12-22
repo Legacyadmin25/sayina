@@ -86,6 +86,18 @@ export default function Pricing() {
       <Head>
         <title>Pricing - Sayina E-Signature</title>
         <meta name="description" content="Simple, transparent ZAR pricing for South African businesses." />
+        <meta key="og:title" property="og:title" content="Simple ZAR Pricing — Sayina E-Signature" />
+        <meta
+          key="og:description"
+          property="og:description"
+          content="Start free with 5 documents per month. Paid plans from R150/mo billed in Rands via PayFast."
+        />
+        <meta key="twitter:title" name="twitter:title" content="Simple ZAR Pricing — Sayina E-Signature" />
+        <meta
+          key="twitter:description"
+          name="twitter:description"
+          content="Start free with 5 documents per month. Paid plans from R150/mo billed in Rands via PayFast."
+        />
       </Head>
 
       <Header activePage="pricing" />
