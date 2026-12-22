@@ -9,7 +9,7 @@ const {
   cancelSubscription
 } = require('../services/paymentService');
 const logger = require('../config/winston');
-const { sendEmail } = require('../services/emailService');
+const { sendEmail, renderBrandedEmail, escapeHtml } = require('../services/emailService');
 
 const ACTIVE_SUBSCRIPTION_STATUSES = ['active', 'promo'];
 
@@ -527,6 +527,8 @@ const checkUsageThresholds = async () => {
   try {
     logger.info('Running usage threshold check job');
 
+    const baseClient = process.env.APP_URL || process.env.CLIENT_URL || 'https://sayina.co.za';
+
     // Get all active organizations with their subscriptions
     const orgs = await db('organizations')
       .join('subscriptions', 'organizations.id', 'subscriptions.org_id')
@@ -535,16 +537,28 @@ const checkUsageThresholds = async () => {
       .select(
         'organizations.id as org_id',
         'organizations.name as org_name',
+        'organizations.sms_credits as org_sms_balance',
         'plans.envelope_limit',
-        'plans.sms_credits',
+        'plans.sms_credits as plan_sms_credits',
+        'plans.is_custom',
         'subscriptions.next_billing_date'
       );
 
     const thresholds = [80, 100]; // Percentage thresholds to check
 
     for (const org of orgs) {
-      // Calculate billing period start date
-      const billingStartDate = new Date(org.next_billing_date);
+      // Safe non-null billing period end (Enterprise/free plans may have null next_billing_date)
+      const parsedBillingDate = org.next_billing_date ? new Date(org.next_billing_date) : null;
+      let billingPeriodEnd;
+      if (parsedBillingDate && !Number.isNaN(parsedBillingDate.getTime())) {
+        billingPeriodEnd = parsedBillingDate;
+      } else {
+        const now = new Date();
+        billingPeriodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+      }
+      const billingPeriodKey = billingPeriodEnd.toISOString();
+
+      const billingStartDate = new Date(billingPeriodEnd);
       billingStartDate.setMonth(billingStartDate.getMonth() - 1);
 
       // Get envelope usage
@@ -561,71 +575,79 @@ const checkUsageThresholds = async () => {
         .sum('count as total')
         .first();
 
-      const envelopesUsed = parseInt(envelopeUsage.count) || 0;
-      const smsUsed = parseInt(smsUsage.total) || 0;
+      const envelopesUsed = parseInt(envelopeUsage?.count, 10) || 0;
+      const smsUsed = parseInt(smsUsage?.total, 10) || 0;
 
-      // Calculate usage percentages
-      const envelopePercentage = Math.round((envelopesUsed / org.envelope_limit) * 100);
-      const smsPercentage = Math.round((smsUsed / org.sms_credits) * 100);
+      // Safe percentages (never divide by zero / Infinity%)
+      const envelopeLimit = Number(org.envelope_limit) || 0;
+      const envelopePercentage = (envelopeLimit > 0 && envelopeLimit < 999999)
+        ? Math.min(100, Math.round((envelopesUsed / envelopeLimit) * 100))
+        : 0;
+
+      const orgSmsBalance = Math.max(0, Number(org.org_sms_balance) || 0);
+      const planSmsCredits = Math.max(0, Number(org.plan_sms_credits) || 0);
+      const smsAllowance = Math.max(planSmsCredits, orgSmsBalance + smsUsed);
+      const smsPercentage = smsAllowance > 0
+        ? Math.min(100, Math.round((smsUsed / smsAllowance) * 100))
+        : 0;
 
       // Get organization admins to notify
       const admins = await db('users')
         .where('org_id', org.org_id)
-        .where('role', 'admin')
+        .whereIn('role', ['admin', 'org_admin'])
         .where('is_active', true)
         .select('id', 'email', 'first_name', 'last_name');
 
       // Check each threshold and send notifications if needed
       for (const threshold of thresholds) {
         // Check envelope usage threshold
-        if (envelopePercentage >= threshold) {
-          // Check if we've already sent a notification for this threshold in this billing period
+        if (envelopeLimit > 0 && envelopeLimit < 999999 && envelopePercentage >= threshold) {
           const existingNotification = await db('usage_notifications')
             .where('org_id', org.org_id)
             .where('resource_type', 'envelope')
             .where('threshold', threshold)
-            .where('billing_period', org.next_billing_date)
+            .where('billing_period', billingPeriodKey)
             .first();
 
           if (!existingNotification) {
-            // Send notifications to all org admins
+            const remaining = Math.max(0, envelopeLimit - envelopesUsed);
             for (const admin of admins) {
-              // Create in-app notification
               await db('notifications').insert({
                 id: uuidv4(),
                 user_id: admin.id,
+                org_id: org.org_id,
                 type: 'usage_alert',
                 title: `Envelope Usage at ${envelopePercentage}%`,
-                message: `Your organization has used ${envelopesUsed} of ${org.envelope_limit} available envelopes (${envelopePercentage}%) for this billing period.`,
+                message: `Your organization has used ${envelopesUsed} of ${envelopeLimit} available envelopes (${envelopePercentage}%) for this billing period.`,
                 is_read: false,
                 metadata: JSON.stringify({
                   resource_type: 'envelope',
                   threshold,
                   usage: envelopesUsed,
-                  limit: org.envelope_limit,
+                  limit: envelopeLimit,
                   percentage: envelopePercentage
                 }),
                 created_at: new Date().toISOString()
               });
 
-              // Send email notification
-              const emailHtml = `
-                <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-                  <div style="background-color:#3a86ff;padding:20px;text-align:center;border-radius:5px 5px 0 0;">
-                    <h2 style="color:#ffffff;margin:0;">Usage Alert: Envelope Limit</h2>
-                  </div>
-                  <div style="padding:20px;">
-                    <p>Hello ${admin.first_name},</p>
-                    <p>Your organization <strong>${org.org_name}</strong> has used <strong>${envelopesUsed}</strong> of <strong>${org.envelope_limit}</strong> available envelopes (${envelopePercentage}%) for this billing period.</p>
-                    ${threshold === 100 ? '<p><strong>You have reached your envelope limit.</strong> Additional envelopes will not be available until your next billing cycle, or you can upgrade your plan for more capacity.</p>' : '<p>Consider upgrading your plan if you expect to exceed your limit before the next billing cycle.</p>'}
-                    <p style="text-align:center;"><a href="${process.env.CLIENT_URL}/account/subscription" style="background-color: #3a86ff; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; display: inline-block; font-weight: bold;">View Subscription</a></p>
-                  </div>
-                  <div style="background-color:#f8f9fa;padding:15px;text-align:center;font-size:12px;color:#666;border-top:1px solid #eee;">
-                    <p>&copy; ${new Date().getFullYear()} Sayina. All rights reserved.</p>
-                    <p>Powered by <strong>Sayina</strong> E-Signature Service</p>
-                  </div>
-                </div>
-              `;
+              const emailHtml = renderBrandedEmail({
+                eyebrow: 'USAGE ALERT',
+                title: `Envelope usage reached ${envelopePercentage}%`,
+                recipientName: admin.first_name || 'there',
+                introHtml: `<strong>${escapeHtml(org.org_name)}</strong> has used <strong>${envelopesUsed}</strong> of <strong>${envelopeLimit}</strong> available envelopes (${envelopePercentage}%) for this billing period.`,
+                details: [
+                  { label: 'Organization', value: org.org_name },
+                  { label: 'Used', value: `${envelopesUsed} envelopes` },
+                  { label: 'Allowance', value: `${envelopeLimit} envelopes` },
+                  { label: 'Remaining', value: `${remaining} envelopes` },
+                ],
+                message: threshold === 100
+                  ? 'You have reached your monthly envelope limit. Upgrade your plan to continue sending envelopes immediately.'
+                  : 'Consider upgrading your plan if you expect to exceed your limit before your next billing cycle.',
+                ctaLabel: 'View Subscription',
+                ctaUrl: `${baseClient}/account/subscription`,
+                fallbackUrl: `${baseClient}/account/subscription`,
+              });
 
               await sendEmail(
                 admin.email,
@@ -634,16 +656,15 @@ const checkUsageThresholds = async () => {
               );
             }
 
-            // Record that we've sent this notification
             await db('usage_notifications').insert({
               id: uuidv4(),
               org_id: org.org_id,
               resource_type: 'envelope',
               threshold,
               usage: envelopesUsed,
-              limit: org.envelope_limit,
+              limit: envelopeLimit,
               percentage: envelopePercentage,
-              billing_period: org.next_billing_date,
+              billing_period: billingPeriodKey,
               created_at: new Date().toISOString()
             });
 
@@ -652,54 +673,52 @@ const checkUsageThresholds = async () => {
         }
 
         // Check SMS usage threshold
-        if (smsPercentage >= threshold) {
-          // Check if we've already sent a notification for this threshold in this billing period
+        if (smsAllowance > 0 && smsPercentage >= threshold) {
           const existingNotification = await db('usage_notifications')
             .where('org_id', org.org_id)
             .where('resource_type', 'sms')
             .where('threshold', threshold)
-            .where('billing_period', org.next_billing_date)
+            .where('billing_period', billingPeriodKey)
             .first();
 
           if (!existingNotification) {
-            // Send notifications to all org admins
             for (const admin of admins) {
-              // Create in-app notification
               await db('notifications').insert({
                 id: uuidv4(),
                 user_id: admin.id,
+                org_id: org.org_id,
                 type: 'usage_alert',
                 title: `SMS Usage at ${smsPercentage}%`,
-                message: `Your organization has used ${smsUsed} of ${org.sms_credits} available SMS credits (${smsPercentage}%) for this billing period.`,
+                message: `Your organization has used ${smsUsed} of ${smsAllowance} available SMS credits (${smsPercentage}%) for this billing period.`,
                 is_read: false,
                 metadata: JSON.stringify({
                   resource_type: 'sms',
                   threshold,
                   usage: smsUsed,
-                  limit: org.sms_credits,
+                  limit: smsAllowance,
                   percentage: smsPercentage
                 }),
                 created_at: new Date().toISOString()
               });
 
-              // Send email notification
-              const emailHtml = `
-                <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-                  <div style="background-color:#3a86ff;padding:20px;text-align:center;border-radius:5px 5px 0 0;">
-                    <h2 style="color:#ffffff;margin:0;">Usage Alert: SMS Credit Limit</h2>
-                  </div>
-                  <div style="padding:20px;">
-                    <p>Hello ${admin.first_name},</p>
-                    <p>Your organization <strong>${org.org_name}</strong> has used <strong>${smsUsed}</strong> of <strong>${org.sms_credits}</strong> available SMS credits (${smsPercentage}%) for this billing period.</p>
-                    ${threshold === 100 ? '<p><strong>You have reached your SMS credit limit.</strong> Additional SMS messages will not be available until your next billing cycle, or you can purchase more credits.</p>' : '<p>Consider purchasing additional SMS credits if you expect to exceed your limit before the next billing cycle.</p>'}
-                    <p style="text-align:center;"><a href="${process.env.CLIENT_URL}/account/sms-topup" style="background-color: #3a86ff; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; display: inline-block; font-weight: bold;">Purchase SMS Credits</a></p>
-                  </div>
-                  <div style="background-color:#f8f9fa;padding:15px;text-align:center;font-size:12px;color:#666;border-top:1px solid #eee;">
-                    <p>&copy; ${new Date().getFullYear()} Sayina. All rights reserved.</p>
-                    <p>Powered by <strong>Sayina</strong> E-Signature Service</p>
-                  </div>
-                </div>
-              `;
+              const emailHtml = renderBrandedEmail({
+                eyebrow: 'USAGE ALERT',
+                title: `SMS credit usage reached ${smsPercentage}%`,
+                recipientName: admin.first_name || 'there',
+                introHtml: `<strong>${escapeHtml(org.org_name)}</strong> has used <strong>${smsUsed}</strong> of <strong>${smsAllowance}</strong> available SMS credits (${smsPercentage}%) for this billing period.`,
+                details: [
+                  { label: 'Organization', value: org.org_name },
+                  { label: 'Used', value: `${smsUsed} SMS credits` },
+                  { label: 'Allowance', value: `${smsAllowance} SMS credits` },
+                  { label: 'Remaining', value: `${orgSmsBalance} SMS credits` },
+                ],
+                message: threshold === 100
+                  ? 'You have reached your SMS credit limit. Top up credits to keep sending SMS OTP verification codes.'
+                  : 'Consider purchasing additional SMS credits if you expect to exceed your limit before your next billing cycle.',
+                ctaLabel: 'Purchase SMS Credits',
+                ctaUrl: `${baseClient}/account/sms-topup`,
+                fallbackUrl: `${baseClient}/account/sms-topup`,
+              });
 
               await sendEmail(
                 admin.email,
@@ -708,16 +727,15 @@ const checkUsageThresholds = async () => {
               );
             }
 
-            // Record that we've sent this notification
             await db('usage_notifications').insert({
               id: uuidv4(),
               org_id: org.org_id,
               resource_type: 'sms',
               threshold,
               usage: smsUsed,
-              limit: org.sms_credits,
+              limit: smsAllowance,
               percentage: smsPercentage,
-              billing_period: org.next_billing_date,
+              billing_period: billingPeriodKey,
               created_at: new Date().toISOString()
             });
 
