@@ -1,145 +1,162 @@
 import React, { useState, useEffect } from 'react';
-import { useTranslation } from '@/hooks/useTranslation';
-import { Button } from '@/components/ui/Button';
+import { isNativeApp } from '@/lib/capacitor';
 import { Card } from '@/components/ui/Card';
 
 interface InstallPromptProps {
   className?: string;
 }
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
 /**
- * InstallPrompt component shows customized installation banners based on the user's platform
- * (iOS, Android, Desktop) and provides guidance on how to install the PWA.
+ * InstallPrompt shows a clean install banner ONLY when the user can actually
+ * act on it:
+ * - Desktop: only once the browser's `beforeinstallprompt` event is captured
+ * - Android / Huawei: working "Install App" button when event captured,
+ *   otherwise accurate browser menu fallback instructions
+ * - iOS: accurate Safari Share -> "Add to Home Screen" instructions
  */
-const InstallPrompt: React.FC<InstallPromptProps> = ({ className }) => {
-  const { t } = useTranslation('common');
+const InstallPrompt: React.FC<InstallPromptProps> = ({ className = '' }) => {
   const [showPrompt, setShowPrompt] = useState(false);
   const [platform, setPlatform] = useState<'ios' | 'android' | 'huawei' | 'desktop' | null>(null);
-  const [installEvent, setInstallEvent] = useState<any>(null);
+  const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
 
-  // Hide the prompt for 30 days if dismissed
   const dismissPrompt = () => {
     setShowPrompt(false);
-    localStorage.setItem('pwaPromptDismissed', Date.now().toString());
+    try {
+      localStorage.setItem('pwaPromptDismissed', Date.now().toString());
+    } catch (_) {}
   };
 
-  // Trigger installation from the stored beforeinstallprompt event
   const installPwa = async () => {
-    if (installEvent) {
-      installEvent.prompt();
+    if (!installEvent) return;
+    try {
+      await installEvent.prompt();
       const { outcome } = await installEvent.userChoice;
-      
       if (outcome === 'accepted') {
         setShowPrompt(false);
+        setInstallEvent(null);
       }
-    }
+    } catch (_) {}
   };
 
   useEffect(() => {
-    // Check if the app is already installed
-    if (window.matchMedia('(display-mode: standalone)').matches) {
-      return;
-    }
+    if (typeof window === 'undefined') return;
 
-    // Check if the prompt has been dismissed in the last 30 days
-    const lastDismissed = localStorage.getItem('pwaPromptDismissed');
-    if (lastDismissed) {
-      const dismissedTime = parseInt(lastDismissed, 10);
-      const thirtyDaysInMs = 30 * 24 * 60 * 60 * 1000;
-      if (Date.now() - dismissedTime < thirtyDaysInMs) {
-        return;
+    // Never show inside native Capacitor apps or already-installed PWAs
+    if (isNativeApp()) return;
+    const isStandalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
+    if (isStandalone) return;
+
+    // Respect 30-day dismissal window
+    try {
+      const lastDismissed = localStorage.getItem('pwaPromptDismissed');
+      if (lastDismissed) {
+        const thirtyDaysInMs = 30 * 24 * 60 * 60 * 1000;
+        if (Date.now() - parseInt(lastDismissed, 10) < thirtyDaysInMs) {
+          return;
+        }
       }
-    }
+    } catch (_) {}
 
-    // Detect platform
     const userAgent = navigator.userAgent.toLowerCase();
-    
+    let detected: 'ios' | 'android' | 'huawei' | 'desktop' = 'desktop';
     if (/iphone|ipad|ipod/.test(userAgent)) {
-      setPlatform('ios');
-      setShowPrompt(true);
+      detected = 'ios';
     } else if (/huawei/.test(userAgent)) {
-      setPlatform('huawei');
-      setShowPrompt(true);
+      detected = 'huawei';
     } else if (/android/.test(userAgent)) {
-      setPlatform('android');
+      detected = 'android';
+    }
+    setPlatform(detected);
+
+    // Show immediately only on mobile platforms that have manual menu instructions
+    if (detected === 'ios' || detected === 'android' || detected === 'huawei') {
       setShowPrompt(true);
-    } else {
-      setPlatform('desktop');
     }
 
-    // Listen for beforeinstallprompt event (Chrome, Edge, etc.)
-    const handleBeforeInstallPrompt = (e: any) => {
+    const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
-      setInstallEvent(e);
-      
-      if (platform === 'desktop' || platform === 'android') {
-        setShowPrompt(true);
-      }
+      setInstallEvent(e as BeforeInstallPromptEvent);
+      setShowPrompt(true);
+    };
+
+    const handleAppInstalled = () => {
+      setShowPrompt(false);
+      setInstallEvent(null);
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
     };
-  }, [platform]);
+  }, []);
 
-  if (!showPrompt) {
+  if (!showPrompt || !platform) {
     return null;
   }
 
   return (
-    <Card className={`p-4 relative ${className}`}>
-      <button 
-        className="absolute top-2 right-2 p-1 rounded-full hover:bg-gray-100" 
+    <Card className={`p-4 relative border border-[#D4A832]/40 bg-white shadow-lg max-w-sm ${className}`}>
+      <button
+        type="button"
+        className="absolute top-2 right-2 p-1 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 cursor-pointer"
         onClick={dismissPrompt}
-        aria-label={t('close')}
+        aria-label="Close install prompt"
       >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-          <path d="M6 6L18 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+          <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
-      
-      <div className="flex items-center">
-        <div className="mr-4">
-          <img src="/sayina-logo.png" alt="Sayina Logo" className="w-12 h-12 rounded-full" />
-        </div>
-        
-        <div className="flex-1">
-          <h4 className="text-lg font-semibold mb-1">
-            {t('install_app_title', 'Install Sayina E-Signature')}
+
+      <div className="flex items-start gap-3 pr-5">
+        <img src="/sayina-logo.png" alt="Sayina" className="w-11 h-11 rounded-full shrink-0" />
+
+        <div className="flex-1 min-w-0">
+          <h4 className="text-sm font-bold text-gray-900 mb-1">
+            Install Sayina App
           </h4>
-          
-          <p className="text-sm text-gray-700 mb-3">
-            {platform === 'ios' && t('install_ios_instructions', 'Tap the share icon and then "Add to Home Screen" to install Sayina for offline use.')}
-            {platform === 'android' && t('install_android_instructions', 'Tap "Install" to add Sayina to your home screen for offline use.')}
-            {platform === 'huawei' && t('install_huawei_instructions', 'Tap "Install" to add Sayina to your home screen for offline use.')}
-            {platform === 'desktop' && t('install_desktop_instructions', 'Click "Install" to add Sayina to your desktop for quicker access.')}
-          </p>
-          
-          {(platform === 'android' || platform === 'desktop' || platform === 'huawei') && installEvent && (
-            <Button 
-              onClick={installPwa} 
-              variant="default"
-              size="sm"
+
+          {installEvent ? (
+            <p className="text-xs text-gray-600 mb-3 leading-relaxed">
+              Add Sayina to your {platform === 'desktop' ? 'desktop' : 'home screen'} for faster, app-like access.
+            </p>
+          ) : platform === 'ios' ? (
+            <p className="text-xs text-gray-600 mb-2 leading-relaxed">
+              Tap the <strong>Share</strong> icon in Safari, then choose <strong>Add to Home Screen</strong> for faster, app-like access.
+            </p>
+          ) : (
+            <p className="text-xs text-gray-600 mb-2 leading-relaxed">
+              Tap your browser menu (<strong>⋮</strong>) and choose <strong>Install app</strong> or <strong>Add to Home screen</strong> for faster, app-like access.
+            </p>
+          )}
+
+          <div className="flex items-center gap-2">
+            {installEvent && (
+              <button
+                type="button"
+                onClick={installPwa}
+                className="px-3 py-1.5 rounded-lg bg-[#D4A832] hover:bg-[#c49a28] text-[#1a1a1a] text-xs font-bold transition-colors cursor-pointer"
+              >
+                Install App
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={dismissPrompt}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-500 hover:text-gray-800 hover:bg-gray-100 transition-colors cursor-pointer"
             >
-              {t('install_now', 'Install Now')}
-            </Button>
-          )}
-          
-          {platform === 'ios' && (
-            <div className="flex items-center text-sm text-gray-600">
-              <svg className="w-5 h-5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"></path>
-              </svg>
-              <span>{t('tap_share_then', 'Tap Share then')}</span>
-              <svg className="w-5 h-5 mx-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path>
-              </svg>
-              <span>{t('add_to_home_screen', 'Add to Home Screen')}</span>
-            </div>
-          )}
+              Not now
+            </button>
+          </div>
         </div>
       </div>
     </Card>
