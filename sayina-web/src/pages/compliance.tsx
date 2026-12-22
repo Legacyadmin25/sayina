@@ -188,7 +188,7 @@ export default function Compliance() {
                 <div className="bg-secondary-900 rounded-xl p-6 text-white font-mono text-sm space-y-3">
                   <div className="text-primary-400 font-bold mb-4">// Audit Trail Sample</div>
                   <div className="text-green-400">✓ <span className="text-secondary-300">2026-04-07 08:14:32 SAST</span></div>
-                  <div className="pl-4 text-secondary-400 text-xs">Document created by jay@legacybit.co.za</div>
+                  <div className="pl-4 text-secondary-400 text-xs">Document created by thabo@company.co.za</div>
                   <div className="text-green-400">✓ <span className="text-secondary-300">2026-04-07 08:15:01 SAST</span></div>
                   <div className="pl-4 text-secondary-400 text-xs">Sent to signer@example.co.za</div>
                   <div className="text-yellow-400">→ <span className="text-secondary-300">2026-04-07 09:02:17 SAST</span></div>

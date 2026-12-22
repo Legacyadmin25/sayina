@@ -51,7 +51,7 @@ const FAQS = [
 ];
 
 export default function Home() {
-  const [demoName, setDemoName] = useState('Jacques Surendorff');
+  const [demoName, setDemoName] = useState('Thabo Mokoena');
   const [demoFont, setDemoFont] = useState(DEMO_FONTS[0]);
   const [demoInk, setDemoInk] = useState(DEMO_INKS[0].hex);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
