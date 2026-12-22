@@ -215,7 +215,7 @@ export function DashboardLayout({ children, title = 'Dashboard', activePage }: D
     <div className="flex flex-col h-full">
       {/* Logo */}
       <div className="p-4 border-b border-white/10 flex items-center gap-3">
-        <Image src="/sayina-logo.png" alt="Sayina" width={36} height={36} className="rounded-lg" />
+        <Image src="/sayina-logo.png" alt="Sayina" width={36} height={36} className="rounded-full" />
         <span className="text-xl font-bold text-white tracking-wide">Sayina</span>
       </div>
 

@@ -12,8 +12,8 @@ export default function Document() {
         <meta name="description" content="Legally compliant South African e-signature platform" />
         <meta name="theme-color" content="#D4A832" />
 
-        <link rel="apple-touch-icon" href="/sayina-logo.png" />
-        <link rel="icon" type="image/png" href="/sayina-logo.png" />
+        <link rel="apple-touch-icon" href="/sayina-logo.png?v=2" />
+        <link rel="icon" type="image/png" href="/sayina-logo.png?v=2" />
 
         {/* Handwriting & calligraphic signature fonts */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />

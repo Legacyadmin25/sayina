@@ -457,7 +457,7 @@ const renderBrandedEmail = ({
   const safeRecipient = escapeHtml(recipientName || 'there');
   const safeOrg = escapeHtml(organizationName || 'Sayina');
   const logoBase = (process.env.ASSET_BASE_URL || process.env.APP_URL || process.env.CLIENT_URL || 'https://sayina.co.za').replace(/\/$/, '');
-  const logoUrl = `${logoBase}/sayina-logo.png`;
+  const logoUrl = `${logoBase}/sayina-logo.png?v=2`;
 
   const introBlock = introHtml
     ? `<p style="margin:0 0 18px 0;font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif;font-size:15px;line-height:1.6;color:#374151;">${introHtml}</p>`
@@ -578,7 +578,16 @@ const renderBrandedEmail = ({
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
                 <tr>
                   <td valign="middle">
-                    <img src="${escapeHtml(logoUrl)}" alt="SAYINA" height="36" style="height:36px;width:auto;display:block;border:0;color:#D4A832;font-family:'Segoe UI',Arial,sans-serif;font-size:20px;font-weight:700;letter-spacing:2px;" />
+                    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+                      <tr>
+                        <td valign="middle" style="padding-right:10px;">
+                          <img src="${escapeHtml(logoUrl)}" alt="Sayina" width="36" height="36" style="width:36px;height:36px;display:block;border:0;border-radius:18px;" />
+                        </td>
+                        <td valign="middle" style="font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif;font-size:20px;font-weight:700;letter-spacing:0.5px;color:#FFFFFF;">
+                          Sayina
+                        </td>
+                      </tr>
+                    </table>
                   </td>
                   <td align="right" valign="middle" style="font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif;font-size:11px;font-weight:700;letter-spacing:1.4px;color:#D4A832;text-transform:uppercase;">
                     ${safeEyebrow}
