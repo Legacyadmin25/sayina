@@ -159,7 +159,7 @@ export async function getEnvelope(envelopeId: string): Promise<any> {
   });
 }
 
-// Detect fields in a document using AI
+// Detect fields in a document using AI (legacy file endpoint)
 export async function detectFields(file: File): Promise<Field[]> {
   const formData = new FormData();
   formData.append('file', file);
@@ -168,6 +168,36 @@ export async function detectFields(file: File): Promise<Field[]> {
     method: 'POST',
     body: formData,
   });
+}
+
+export interface DetectedField {
+  type: 'text' | 'signature' | 'initials' | 'date' | 'checkbox';
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  page: number;
+  required: boolean;
+}
+
+// Detect blank fillable fields on a rendered PDF page using Gemini Vision AI
+export async function detectPageFields(payload: {
+  image_base64: string;
+  mime_type: 'image/jpeg' | 'image/png' | 'image/webp';
+  page: number;
+  page_width: number;
+  page_height: number;
+}): Promise<DetectedField[]> {
+  const res = await apiRequest<{ success: boolean; data: { page: number; fields: DetectedField[] } }>(
+    '/ai/detect-fields',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+  return res?.data?.fields || [];
 }
 
 // Get envelope data for signing (token-based public endpoint)

@@ -1,23 +1,26 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import { toast } from 'react-hot-toast';
 import axios from 'axios';
 import FieldPlacer from './FieldPlacer';
 
 // react-pdf uses browser-only APIs — must be loaded client-side only (no SSR)
-const DocumentViewer = dynamic(() => import('./DocumentViewer'), { ssr: false, loading: () => (
-  <div className="flex-1 flex items-center justify-center bg-secondary-50">
-    <div className="flex items-center gap-2 text-secondary-400 text-sm">
-      <svg className="animate-spin h-5 w-5" fill="none" viewBox="0 0 24 24">
-        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
-        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
-      </svg>
-      Loading document…
+const DocumentViewer = dynamic(() => import('./DocumentViewer'), {
+  ssr: false,
+  loading: () => (
+    <div className="flex-1 flex items-center justify-center bg-secondary-50">
+      <div className="flex items-center gap-2 text-secondary-400 text-sm">
+        <svg className="animate-spin h-5 w-5" fill="none" viewBox="0 0 24 24">
+          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+        </svg>
+        Loading document…
+      </div>
     </div>
-  </div>
-)});
+  ),
+});
 import FieldInteractor, { SignatureData } from './FieldInteractor';
-import { Field } from '@/lib/types/envelope';
+import { Field, FieldType } from '@/lib/types/envelope';
 import { Button } from '@/components/ui/Button';
 import { useTranslation } from '@/hooks/useTranslation';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
@@ -30,6 +33,8 @@ interface PDFViewerProps {
   fields: Field[];
   onFieldChange?: (fields: Field[]) => void;
   onSignSubmit?: (data: SignatureData[]) => void;
+  onPageChange?: (page: number) => void;
+  onDocumentLoad?: (numPages: number) => void;
   watermark?: string;
   signerId?: number | string;
   documentId?: string;
@@ -43,21 +48,26 @@ export default function PDFViewer({
   fields,
   onFieldChange,
   onSignSubmit,
+  onPageChange,
+  onDocumentLoad,
   watermark,
   signerId = 0,
   documentId,
-  isSubmitting = false
+  isSubmitting = false,
 }: PDFViewerProps) {
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [scale, setScale] = useState(1.0);
-  const [activeTool, setActiveTool] = useState<import('@/lib/types/envelope').FieldType>('signature');
+  const [activeTool, setActiveTool] = useState<FieldType>('text');
   const [isPlacing, setIsPlacing] = useState(false);
+  const [keepPlacing, setKeepPlacing] = useState(true);
   const [activeSignerId, setActiveSignerId] = useState<number>(typeof signerId === 'number' ? signerId : 0);
   const [isTranslating, setIsTranslating] = useState(false);
   const [translatedUrl, setTranslatedUrl] = useState<string | null>(null);
   const [showTranslated, setShowTranslated] = useState(false);
   const [translateProgress, setTranslateProgress] = useState(0);
+  const historyRef = useRef<Field[][]>([]);
+  const [canUndo, setCanUndo] = useState(false);
 
   // Keep activeSignerId synced whenever parent changes signerId prop
   useEffect(() => {
@@ -65,51 +75,75 @@ export default function PDFViewer({
       setActiveSignerId(signerId);
     }
   }, [signerId]);
-  
+
+  // Notify parent on page changes
+  useEffect(() => {
+    if (onPageChange) {
+      onPageChange(currentPage);
+    }
+  }, [currentPage, onPageChange]);
+
   const { t, getAvailableLanguages, currentLanguage } = useTranslation();
-  
+
   // Determine the source for the PDF (file or URL)
   const pdfSource = file || url;
-  
+
   // Handle document load success
   const handleDocumentLoadSuccess = (pages: number) => {
     setNumPages(pages);
-  };
-  
-  // Navigation functions
-  const goToPrevPage = () => {
-    setCurrentPage(prev => Math.max(prev - 1, 1));
-  };
-  
-  const goToNextPage = () => {
-    setCurrentPage(prev => Math.min(prev + 1, numPages));
-  };
-  
-  // Zoom functions
-  const zoomIn = () => {
-    setScale(prev => Math.min(prev + 0.1, 3.0));
-  };
-  
-  const zoomOut = () => {
-    setScale(prev => Math.max(prev - 0.1, 0.5));
-  };
-  
-  const resetZoom = () => {
-    setScale(1.0);
-  };
-  
-  // Handle field changes with error handling
-  const handleFieldChange = (updatedFields: Field[]) => {
-    try {
-      if (onFieldChange) {
-        onFieldChange(updatedFields);
-      }
-    } catch (error) {
-      toast.error('Failed to update fields');
-      console.error('Error updating fields:', error);
+    if (onDocumentLoad) {
+      onDocumentLoad(pages);
     }
   };
-  
+
+  // Navigation functions
+  const goToPrevPage = () => {
+    setCurrentPage((prev) => Math.max(prev - 1, 1));
+  };
+
+  const goToNextPage = () => {
+    setCurrentPage((prev) => Math.min(prev + 1, numPages));
+  };
+
+  // Zoom functions
+  const zoomIn = () => setScale((prev) => Math.min(prev + 0.1, 3.0));
+  const zoomOut = () => setScale((prev) => Math.max(prev - 0.1, 0.5));
+  const resetZoom = () => setScale(1.0);
+
+  // Push history & update fields
+  const handleFieldChange = useCallback(
+    (updatedFields: Field[]) => {
+      try {
+        if (mode === 'builder') {
+          historyRef.current = [...historyRef.current.slice(-24), fields];
+          setCanUndo(true);
+        }
+        if (onFieldChange) {
+          onFieldChange(updatedFields);
+        }
+      } catch (error) {
+        toast.error('Failed to update fields');
+        console.error('Error updating fields:', error);
+      }
+    },
+    [mode, fields, onFieldChange]
+  );
+
+  const handleUndo = useCallback(() => {
+    if (historyRef.current.length === 0 || !onFieldChange) return;
+    const prev = historyRef.current[historyRef.current.length - 1];
+    historyRef.current = historyRef.current.slice(0, -1);
+    setCanUndo(historyRef.current.length > 0);
+    onFieldChange(prev);
+  }, [onFieldChange]);
+
+  const handleClearPage = () => {
+    const pageFields = fields.filter((f) => f.page === currentPage);
+    if (pageFields.length === 0) return;
+    handleFieldChange(fields.filter((f) => f.page !== currentPage));
+    toast.success(`Cleared ${pageFields.length} field(s) from page ${currentPage}`);
+  };
+
   // Handle signature submission (parent handles async request & success/error toasts)
   const handleSignSubmit = (data: SignatureData[]) => {
     if (onSignSubmit) {
@@ -117,29 +151,73 @@ export default function PDFViewer({
     }
   };
 
-  // Handle tool selection for field placement
-  const handleToolSelect = (tool: import('@/lib/types/envelope').FieldType) => {
-    setActiveTool(tool);
-    setIsPlacing(true);
+  // Handle tool selection — clicking the active tool again toggles back to Select/Move
+  const handleToolSelect = (tool: FieldType) => {
+    if (isPlacing && activeTool === tool) {
+      setIsPlacing(false);
+    } else {
+      setActiveTool(tool);
+      setIsPlacing(true);
+    }
   };
-  
+
+  // Keyboard shortcuts for blazing-fast form tagging in builder mode
+  useEffect(() => {
+    if (mode !== 'builder') return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'escape' || key === 'v') {
+        setIsPlacing(false);
+      } else if (key === 't') {
+        setActiveTool('text');
+        setIsPlacing(true);
+      } else if (key === 's') {
+        setActiveTool('signature');
+        setIsPlacing(true);
+      } else if (key === 'i') {
+        setActiveTool('initials');
+        setIsPlacing(true);
+      } else if (key === 'd') {
+        setActiveTool('date');
+        setIsPlacing(true);
+      } else if (key === 'c') {
+        setActiveTool('checkbox');
+        setIsPlacing(true);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mode, handleUndo]);
+
   // Handle document translation
   const translateDocument = async (targetLanguage: string) => {
     if (!documentId) {
       toast.error(t('document_id_required'));
       return;
     }
-    
+
     setIsTranslating(true);
     setTranslateProgress(10);
-    
+
     try {
       const response = await axios.post(`/api/v1/documents/${documentId}/translate`, {
-        targetLanguage
+        targetLanguage,
       });
-      
+
       setTranslateProgress(100);
-      
+
       if (response.data.success) {
         setTranslatedUrl(response.data.data.translatedPdfUrl);
         setShowTranslated(true);
@@ -154,7 +232,7 @@ export default function PDFViewer({
       setIsTranslating(false);
     }
   };
-  
+
   if (!pdfSource) {
     return (
       <div className="flex items-center justify-center h-full bg-secondary-50">
@@ -163,32 +241,22 @@ export default function PDFViewer({
     );
   }
 
+  const currentPageFieldCount = fields.filter((f) => f.page === currentPage).length;
+
   return (
     <div className="flex flex-col h-full rounded-lg overflow-hidden">
       {/* Toolbar */}
       <div className="bg-white border-b border-secondary-200 p-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center space-x-2">
-          <Button 
-            variant="secondary" 
-            size="sm" 
-            onClick={goToPrevPage} 
-            disabled={currentPage <= 1}
-          >
+          <Button variant="secondary" size="sm" onClick={goToPrevPage} disabled={currentPage <= 1}>
             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
               <path fillRule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clipRule="evenodd" />
             </svg>
           </Button>
-          
-          <span className="text-sm">
+          <span className="text-sm font-medium whitespace-nowrap">
             {currentPage} / {numPages || '?'}
           </span>
-          
-          <Button 
-            variant="secondary" 
-            size="sm" 
-            onClick={goToNextPage} 
-            disabled={!numPages || currentPage >= numPages}
-          >
+          <Button variant="secondary" size="sm" onClick={goToNextPage} disabled={!numPages || currentPage >= numPages}>
             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
               <path fillRule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clipRule="evenodd" />
             </svg>
@@ -196,73 +264,33 @@ export default function PDFViewer({
         </div>
 
         <div className="flex items-center space-x-2">
-          <Button 
-            variant="secondary" 
-            size="sm" 
-            onClick={zoomOut} 
-            disabled={scale <= 0.5}
-          >
+          <Button variant="secondary" size="sm" onClick={zoomOut} disabled={scale <= 0.5}>
             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
               <path fillRule="evenodd" d="M5 10a1 1 0 011-1h8a1 1 0 110 2H6a1 1 0 01-1-1z" clipRule="evenodd" />
             </svg>
           </Button>
-          
           <span className="text-sm">{Math.round(scale * 100)}%</span>
-          
-          <Button 
-            variant="secondary" 
-            size="sm" 
-            onClick={zoomIn} 
-            disabled={scale >= 3}
-          >
+          <Button variant="secondary" size="sm" onClick={zoomIn} disabled={scale >= 3}>
             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
               <path fillRule="evenodd" d="M10 5a1 1 0 011 1v3h3a1 1 0 110 2h-3v3a1 1 0 01-1 1h-1a1 1 0 110-2h1v-3a1 1 0 01-1-1z" clipRule="evenodd" />
             </svg>
           </Button>
-          
-          <Button 
-            variant="secondary" 
-            size="sm" 
-            onClick={resetZoom}
-          >
+          <Button variant="secondary" size="sm" onClick={resetZoom}>
             Reset
           </Button>
-          
+
           {/* Translation Button */}
           {documentId && (
             <Popover>
               <PopoverTrigger asChild>
-                <Button
-                  variant="default"
-                  size="sm"
-                  disabled={isTranslating}
-                  className="ml-2"
-                >
-                  {isTranslating ? (
-                    <>
-                      <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                      </svg>
-                      {t('translating')} ({translateProgress}%)
-                    </>
-                  ) : (
-                    <>
-                      <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-1" viewBox="0 0 20 20" fill="currentColor">
-                        <path fillRule="evenodd" d="M7 2a1 1 0 011 1v1h3a1 1 0 110 2H9.578l-.355 1.772a1 1 0 01-.983.776H6.416a1 1 0 01-.983-.776L5.078 6H3a1 1 0 110-2h3V3a1 1 0 011-1zm-.5 5a.5.5 0 100 1h1a.5.5 0 100-1h-1zm.5 2.5a.5.5 0 01.5.5v3a.5.5 0 01-1 0v-3a.5.5 0 01.5-.5zm2 0a.5.5 0 01.5.5v3a.5.5 0 01-1 0v-3a.5.5 0 01.5-.5z" clipRule="evenodd" />
-                      </svg>
-                      {t('translate')}
-                    </>
-                  )}
+                <Button variant="default" size="sm" disabled={isTranslating} className="ml-2">
+                  {isTranslating ? `${t('translating')} (${translateProgress}%)` : t('translate')}
                 </Button>
               </PopoverTrigger>
               <PopoverContent className="w-56 p-2">
                 <div className="space-y-2">
                   <h3 className="font-medium text-sm">{t('select_language')}</h3>
-                  <Select
-                    onValueChange={(value) => translateDocument(value)}
-                    defaultValue={currentLanguage}
-                  >
+                  <Select onValueChange={(value) => translateDocument(value)} defaultValue={currentLanguage}>
                     <SelectTrigger>
                       <SelectValue placeholder={t('select_language')} />
                     </SelectTrigger>
@@ -278,53 +306,117 @@ export default function PDFViewer({
               </PopoverContent>
             </Popover>
           )}
-          
-          {/* Toggle between original and translated view */}
+
           {translatedUrl && (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setShowTranslated(!showTranslated)}
-              className="ml-2"
-            >
+            <Button variant="secondary" size="sm" onClick={() => setShowTranslated(!showTranslated)} className="ml-2">
               {showTranslated ? t('view_original') : t('view_translated')}
             </Button>
           )}
         </div>
 
         {mode === 'builder' && (
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 w-full lg:w-auto">
+            {/* Select / Move Mode */}
+            <button
+              type="button"
+              onClick={() => setIsPlacing(false)}
+              title="Select & Move fields (Esc / V)"
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded text-xs font-medium border transition-colors ${
+                !isPlacing
+                  ? 'bg-[#1a1a1a] text-[#D4A832] border-[#1a1a1a]'
+                  : 'bg-white text-secondary-700 border-secondary-200 hover:bg-secondary-50'
+              }`}
+            >
+              <span>↖</span>
+              <span>Select</span>
+            </button>
+
             {([
-              { key: 'signature', label: 'Signature', icon: '✍️' },
-              { key: 'initials',  label: 'Initials',  icon: '🔤' },
-              { key: 'text',      label: 'Text',      icon: '𝐓' },
-              { key: 'date',      label: 'Date',      icon: '📅' },
-              { key: 'checkbox',  label: 'Checkbox',  icon: '☑️' },
-              { key: 'dropdown',  label: 'Dropdown',  icon: '▾' },
-              { key: 'stamp',     label: 'Stamp',     icon: '🔴' },
-            ] as { key: import('@/lib/types/envelope').FieldType; label: string; icon: string }[]).map(({ key, label, icon }) => (
-              <button
-                key={key}
-                onClick={() => handleToolSelect(key)}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded text-xs font-medium border transition-colors ${
-                  activeTool === key
-                    ? 'bg-primary-500 text-white border-primary-500'
-                    : 'bg-white text-secondary-700 border-secondary-200 hover:bg-secondary-50'
-                }`}
-              >
-                <span>{icon}</span>
-                <span>{label}</span>
-              </button>
-            ))}
+              { key: 'signature', label: 'Signature', icon: '✍️', shortcut: 'S' },
+              { key: 'initials',  label: 'Initials',  icon: '🔤', shortcut: 'I' },
+              { key: 'text',      label: 'Text',      icon: '𝐓',  shortcut: 'T' },
+              { key: 'date',      label: 'Date',      icon: '📅', shortcut: 'D' },
+              { key: 'checkbox',  label: 'Checkbox',  icon: '☑️', shortcut: 'C' },
+              { key: 'dropdown',  label: 'Dropdown',  icon: '▾',  shortcut: ''  },
+              { key: 'stamp',     label: 'Stamp',     icon: '🔴', shortcut: ''  },
+            ] as { key: FieldType; label: string; icon: string; shortcut: string }[]).map(({ key, label, icon, shortcut }) => {
+              const selected = isPlacing && activeTool === key;
+              return (
+                <button
+                  type="button"
+                  key={key}
+                  onClick={() => handleToolSelect(key)}
+                  title={shortcut ? `${label} (Shortcut: ${shortcut})` : label}
+                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded text-xs font-medium border transition-colors ${
+                    selected
+                      ? 'bg-primary-500 text-white border-primary-500 shadow-sm'
+                      : 'bg-white text-secondary-700 border-secondary-200 hover:bg-secondary-50'
+                  }`}
+                >
+                  <span>{icon}</span>
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+
+            {/* Multi-place toggle */}
+            <button
+              type="button"
+              onClick={() => setKeepPlacing((v) => !v)}
+              title="Keep selected tool active after each click so you can place many fields rapidly"
+              className={`flex items-center gap-1 px-2 py-1.5 rounded text-xs font-medium border transition-colors ${
+                keepPlacing
+                  ? 'bg-[#FEF8E2] text-[#6B5416] border-[#D4A832]'
+                  : 'bg-white text-secondary-500 border-secondary-200 hover:bg-secondary-50'
+              }`}
+            >
+              <span>📌</span>
+              <span>Multi</span>
+            </button>
+
+            {/* Undo & Clear Page */}
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={!canUndo}
+              title="Undo (Ctrl+Z)"
+              className="px-2 py-1.5 rounded text-xs font-medium border border-secondary-200 bg-white text-secondary-700 hover:bg-secondary-50 disabled:opacity-40"
+            >
+              ↩ Undo
+            </button>
+            <button
+              type="button"
+              onClick={handleClearPage}
+              disabled={currentPageFieldCount === 0}
+              title="Remove all fields on this page"
+              className="px-2 py-1.5 rounded text-xs font-medium border border-red-200 bg-white text-red-600 hover:bg-red-50 disabled:opacity-40"
+            >
+              Clear Page ({currentPageFieldCount})
+            </button>
           </div>
         )}
       </div>
 
+      {/* Active multi-place indicator bar */}
+      {mode === 'builder' && isPlacing && (
+        <div className="bg-[#FEF8E2] border-b border-[#D4A832]/30 px-3 py-1 text-xs text-[#6B5416] flex items-center justify-between">
+          <span>
+            <strong>Placing {activeTool.toUpperCase()}</strong>
+            {keepPlacing ? ' (Multi-place ON — click every blank spot directly!)' : ' (click once to place)'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setIsPlacing(false)}
+            className="underline font-semibold hover:text-[#1a1a1a]"
+          >
+            Done (Esc)
+          </button>
+        </div>
+      )}
+
       {/* PDF Viewer + field overlay — scrollable area */}
       <div className="flex-1 overflow-auto bg-secondary-100">
-        {/* Inner wrapper sized to the rendered PDF so scroll works correctly */}
         <div className="relative inline-block min-w-full">
-          {/* Render the actual PDF document */}
           <DocumentViewer
             file={showTranslated && translatedUrl ? translatedUrl : (pdfSource as File | string)}
             onLoadSuccess={handleDocumentLoadSuccess}
@@ -333,13 +425,13 @@ export default function PDFViewer({
             watermark={watermark}
           />
 
-          {/* Overlay: field placer (builder), read-only preview, or field interactor (signer) */}
           {mode === 'builder' ? (
             <FieldPlacer
               currentPage={currentPage}
               scale={scale}
               activeTool={activeTool}
               isPlacing={isPlacing}
+              keepPlacing={keepPlacing}
               setIsPlacing={setIsPlacing}
               activeSignerId={activeSignerId}
               fields={fields}

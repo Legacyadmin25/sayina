@@ -30,6 +30,10 @@ const {
 } = require('../server/services/storageService');
 const { generateOTP, formatPhoneNumber, sendSMSOTP } = require('../server/services/otpService');
 const { renderBrandedEmail } = require('../server/services/emailService');
+const {
+  convertBoxToFieldCoords,
+  deduplicateFields,
+} = require('../server/services/aiFieldDetectionService');
 
 afterAll(async () => {
   try {
@@ -288,5 +292,38 @@ describe('Express API Security Posture', () => {
     const messages = (res.body.errors || []).map((e) => e.msg);
     expect(messages).not.toContain('Destination is required');
     expect(messages).toContain('Invalid signer ID format');
+  });
+
+  test('POST /api/v1/ai/detect-fields requires authentication (401)', async () => {
+    const res = await request(app).post('/api/v1/ai/detect-fields').send({});
+    expect(res.status).toBe(401);
+  });
+});
+
+describe('AI Field Detection Coordinate Mapping', () => {
+  test('converts normalized box_2d [ymin, xmin, ymax, xmax] to top-left PDF coordinates', () => {
+    const textCoords = convertBoxToFieldCoords([200, 100, 230, 500], 600, 800, 'text');
+    expect(textCoords).toEqual({ x: 60, y: 160, width: 240, height: 24 });
+
+    const cbCoords = convertBoxToFieldCoords([500, 500, 510, 510], 600, 800, 'checkbox');
+    expect(cbCoords.width).toBeGreaterThanOrEqual(18);
+    expect(cbCoords.width).toBeLessThanOrEqual(26);
+    expect(cbCoords.width).toBe(cbCoords.height);
+
+    const sigCoords = convertBoxToFieldCoords([900, 900, 990, 990], 600, 800, 'signature');
+    expect(sigCoords.x + sigCoords.width).toBeLessThanOrEqual(600);
+    expect(sigCoords.y + sigCoords.height).toBeLessThanOrEqual(800);
+    expect(sigCoords.width).toBeGreaterThanOrEqual(110);
+  });
+
+  test('deduplicates overlapping boxes while preserving distinct rows', () => {
+    const deduped = deduplicateFields([
+      { x: 50, y: 100, width: 200, height: 24, label: 'Full Name' },
+      { x: 54, y: 101, width: 196, height: 24, label: 'Full Name dup' },
+      { x: 50, y: 140, width: 200, height: 24, label: 'ID Number' },
+    ]);
+    expect(deduped).toHaveLength(2);
+    expect(deduped[0].label).toBe('Full Name');
+    expect(deduped[1].label).toBe('ID Number');
   });
 });

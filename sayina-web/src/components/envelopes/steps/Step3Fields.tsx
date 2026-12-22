@@ -1,71 +1,135 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { toast } from 'react-hot-toast';
-import { detectFields } from '@/lib/api/api';
+import { detectPageFields } from '@/lib/api/api';
+import { renderPdfPageToImage } from '@/lib/pdfPageRenderer';
 import { Step3Props, Field } from '@/lib/types/envelope';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import PDFViewer from '@/components/ui/PDF/PDFViewer';
 
-// Using shared types from envelope.ts
+const MAX_AUTO_SCAN_PAGES = 15;
 
 export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
   const [fields, setFields] = useState<Field[]>(data.fields);
-  const [isDetectingFields, setIsDetectingFields] = useState(false);
   const [activeSignerId, setActiveSignerId] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [numPages, setNumPages] = useState(1);
+  const [isDetecting, setIsDetecting] = useState(false);
+  const [detectStatus, setDetectStatus] = useState('');
+  const [lastAiBatchIds, setLastAiBatchIds] = useState<string[]>([]);
+  const cancelScanRef = useRef(false);
 
-  // Function to detect fields using AI
-  const handleDetectFields = async () => {
-    if (!data.file) return;
-    
-    setIsDetectingFields(true);
-    
+  const scanSinglePage = async (pageNum: number): Promise<Field[]> => {
+    if (!data.file) return [];
+    const rendered = await renderPdfPageToImage(data.file, pageNum);
+    const detected = await detectPageFields({
+      image_base64: rendered.imageBase64,
+      mime_type: rendered.mimeType,
+      page: pageNum,
+      page_width: rendered.pageWidth,
+      page_height: rendered.pageHeight,
+    });
+
+    return detected.map((field) => ({
+      id: `field-ai-${field.type}-${pageNum}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      type: field.type,
+      label: field.label,
+      x: field.x,
+      y: field.y,
+      width: field.width,
+      height: field.height,
+      page: pageNum,
+      signerId: activeSignerId,
+      required: field.required,
+    }));
+  };
+
+  const handleDetectCurrentPage = async () => {
+    if (!data.file || isDetecting) return;
+    setIsDetecting(true);
+    setDetectStatus(`Scanning page ${currentPage}...`);
     try {
-      // Call the AI field detection API
-      const detectedFields = await detectFields(data.file);
-      
-      // Map the API response to our field format
-      const formattedFields = detectedFields.map((field: any) => ({
-        id: `field-${field.type}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-        type: field.type as 'signature' | 'text' | 'date' | 'checkbox',
-        x: field.x,
-        y: field.y,
-        width: field.width || 150, // Default width if not provided
-        height: field.height || 50, // Default height if not provided
-        page: field.page || 1,
-        signerId: field.signerId || activeSignerId,
-      }));
-      
-      // Add the detected fields to existing fields
-      setFields(prevFields => [...prevFields, ...formattedFields]);
-      
-      // Show success message with toast
-      toast.success(`${formattedFields.length} fields detected successfully!`);
+      const added = await scanSinglePage(currentPage);
+      if (added.length === 0) {
+        toast('No blank fillable fields detected on this page.', { icon: 'ℹ️' });
+      } else {
+        setFields((prev) => [...prev, ...added]);
+        setLastAiBatchIds(added.map((f) => f.id));
+        toast.success(`✨ Added ${added.length} field(s) on page ${currentPage}! Drag to adjust any box.`);
+      }
     } catch (error) {
-      console.error('Error detecting fields:', error);
-      toast.error('Error detecting fields. Please try placing them manually.');
+      const msg = error instanceof Error ? error.message : 'AI detection failed.';
+      toast.error(msg);
     } finally {
-      setIsDetectingFields(false);
+      setIsDetecting(false);
+      setDetectStatus('');
     }
   };
 
-  // Signers who actually need fields placed (not cc/viewer recipients)
-  const activeSigners = data.signers.filter(s => !s.role || s.role === 'signer' || s.role === 'approver');
+  const handleDetectAllPages = async () => {
+    if (!data.file || isDetecting) return;
+    const totalToScan = Math.min(numPages || 1, MAX_AUTO_SCAN_PAGES);
+    cancelScanRef.current = false;
+    setIsDetecting(true);
+    const allAdded: Field[] = [];
 
-  // Function to validate fields before proceeding
+    try {
+      for (let p = 1; p <= totalToScan; p += 1) {
+        if (cancelScanRef.current) break;
+        setDetectStatus(`Scanning page ${p} of ${totalToScan}...`);
+        const pageFields = await scanSinglePage(p);
+        if (pageFields.length > 0) {
+          allAdded.push(...pageFields);
+          setFields((prev) => [...prev, ...pageFields]);
+        }
+      }
+
+      if (allAdded.length > 0) {
+        setLastAiBatchIds(allAdded.map((f) => f.id));
+        toast.success(
+          cancelScanRef.current
+            ? `Stopped early — added ${allAdded.length} detected field(s).`
+            : `✨ Auto-detected ${allAdded.length} field(s) across ${totalToScan} page(s)!`
+        );
+      } else if (!cancelScanRef.current) {
+        toast('No blank fillable fields detected.', { icon: 'ℹ️' });
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'AI detection failed.';
+      toast.error(msg);
+      if (allAdded.length > 0) {
+        setLastAiBatchIds(allAdded.map((f) => f.id));
+      }
+    } finally {
+      setIsDetecting(false);
+      setDetectStatus('');
+    }
+  };
+
+  const handleUndoAiBatch = () => {
+    if (lastAiBatchIds.length === 0) return;
+    const batchSet = new Set(lastAiBatchIds);
+    setFields((prev) => prev.filter((f) => !batchSet.has(f.id)));
+    setLastAiBatchIds([]);
+    toast.success('Removed last AI-detected batch.');
+  };
+
+  // Signers who actually need fields placed (not cc/viewer recipients)
+  const activeSigners = data.signers.filter((s) => !s.role || s.role === 'signer' || s.role === 'approver');
+
   const validateFields = () => {
     if (activeSigners.length > 0 && fields.length === 0) {
       toast.error('Please add at least one field to the document.');
       return false;
     }
 
-    // Check that each active signer (must-sign / approver) has at least one field
     const activeSignerIndices = data.signers
       .map((s, i) => ({ s, i }))
       .filter(({ s }) => !s.role || s.role === 'signer' || s.role === 'approver')
       .map(({ i }) => i);
 
-    const fieldSignerIds = fields.map(f => f.signerId);
-    const missingSigner = activeSignerIndices.find(id => !fieldSignerIds.includes(id));
+    const fieldSignerIds = fields.map((f) => f.signerId);
+    const missingSigner = activeSignerIndices.find((id) => !fieldSignerIds.includes(id));
 
     if (missingSigner !== undefined) {
       const name = data.signers[missingSigner]?.name || `Signer ${missingSigner + 1}`;
@@ -76,10 +140,6 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
     return true;
   };
 
-  const handleFieldsChange = (updatedFields: Field[]) => {
-    setFields(updatedFields);
-  };
-  
   const handleContinue = () => {
     if (!validateFields()) return;
     try {
@@ -93,16 +153,74 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle className="text-xl font-semibold">Step 3: Position Fields</CardTitle>
+
+          {/* AI Auto-Detect Controls */}
+          {data.file && activeSigners.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {isDetecting ? (
+                <>
+                  <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#1a1a1a] text-[#D4A832] text-xs font-semibold">
+                    <svg className="animate-spin h-3.5 w-3.5" viewBox="0 0 24 24" fill="none">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                    </svg>
+                    {detectStatus}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      cancelScanRef.current = true;
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-gray-300 text-gray-700 hover:bg-gray-50"
+                  >
+                    Stop
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleDetectCurrentPage}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4A832] hover:bg-[#c49a28] text-[#1a1a1a] text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                  >
+                    <span>✨</span>
+                    <span>AI Detect Page {currentPage}</span>
+                  </button>
+                  {numPages > 1 && (
+                    <button
+                      type="button"
+                      onClick={handleDetectAllPages}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1a1a1a] hover:bg-black text-[#D4A832] text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                    >
+                      <span>✨</span>
+                      <span>AI Detect All ({Math.min(numPages, MAX_AUTO_SCAN_PAGES)})</span>
+                    </button>
+                  )}
+                  {lastAiBatchIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleUndoAiBatch}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-gray-300 text-gray-700 hover:bg-gray-50"
+                    >
+                      Undo AI ({lastAiBatchIds.length})
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
       </CardHeader>
       <CardContent>
-        <div className="mb-4">
-          <div className="text-sm font-medium text-secondary-700 mb-2">Placing fields for:</div>
+        <div className="mb-3">
+          <div className="text-sm font-medium text-secondary-700 mb-1.5">Placing fields for:</div>
           <div className="flex items-center space-x-2 overflow-x-auto py-1">
             {activeSigners.length === 0 ? (
-              <p className="text-xs text-secondary-400 italic">All recipients are CC / Read Only — no fields needed. You can continue.</p>
+              <p className="text-xs text-secondary-400 italic">
+                All recipients are CC / Read Only — no fields needed. You can continue.
+              </p>
             ) : (
               activeSigners.map((signer) => {
                 const originalIndex = data.signers.indexOf(signer);
@@ -124,11 +242,10 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
             )}
           </div>
 
-          {/* CC/Viewer recipients summary */}
-          {data.signers.some(s => s.role === 'cc' || s.role === 'viewer') && (
+          {data.signers.some((s) => s.role === 'cc' || s.role === 'viewer') && (
             <div className="mt-2 flex flex-wrap gap-2">
               {data.signers
-                .filter(s => s.role === 'cc' || s.role === 'viewer')
+                .filter((s) => s.role === 'cc' || s.role === 'viewer')
                 .map((s, i) => (
                   <span key={i} className="text-xs px-2 py-0.5 rounded-full bg-secondary-100 text-secondary-500">
                     {s.role === 'cc' ? '📋' : '👁️'} {s.name || s.email} — {s.role === 'cc' ? 'receives copy' : 'read only'}
@@ -138,18 +255,20 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
           )}
         </div>
 
-        <div className="text-sm text-secondary-500 mb-2">
-          <span className="font-medium">Instructions:</span> Click on a field type in the toolbar, then click on the document where you want to place it. Fields can be dragged and resized.
+        <div className="text-xs text-secondary-600 mb-2 bg-gray-50 border border-gray-200 rounded-md px-3 py-1.5">
+          <strong>Fast tagging:</strong> Use <strong>✨ AI Detect</strong> to mark blank fields automatically — or pick a tool once and keep clicking every line (<strong>Multi</strong> mode stays on). Shortcuts: <kbd className="px-1 bg-white border rounded">T</kbd> Text · <kbd className="px-1 bg-white border rounded">S</kbd> Sign · <kbd className="px-1 bg-white border rounded">I</kbd> Initials · <kbd className="px-1 bg-white border rounded">D</kbd> Date · <kbd className="px-1 bg-white border rounded">C</kbd> Checkbox · <kbd className="px-1 bg-white border rounded">Esc</kbd> Move · <kbd className="px-1 bg-white border rounded">Ctrl+D</kbd> Duplicate · Double-click to rename.
         </div>
 
-        <div className="border rounded-lg overflow-hidden" style={{ height: 'calc(100vh - 320px)', minHeight: 500 }}>
+        <div className="border rounded-lg overflow-hidden" style={{ height: 'calc(100vh - 340px)', minHeight: 500 }}>
           {data.file ? (
             <PDFViewer
               file={data.file}
               mode="builder"
               fields={fields}
               signerId={activeSignerId}
-              onFieldChange={handleFieldsChange}
+              onFieldChange={setFields}
+              onPageChange={setCurrentPage}
+              onDocumentLoad={setNumPages}
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center bg-secondary-50">
@@ -158,16 +277,16 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
           )}
         </div>
 
-        <div className="mt-6 flex justify-between">
+        <div className="mt-6 flex justify-between items-center">
           <Button variant="secondary" onClick={onBack}>
             Back
           </Button>
-          <Button
-            onClick={handleContinue}
-            disabled={activeSigners.length > 0 && fields.length === 0}
-          >
-            Review &amp; Send
-          </Button>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-secondary-500">{fields.length} field(s) placed</span>
+            <Button onClick={handleContinue} disabled={activeSigners.length > 0 && fields.length === 0}>
+              Review &amp; Send
+            </Button>
+          </div>
         </div>
       </CardContent>
     </Card>
