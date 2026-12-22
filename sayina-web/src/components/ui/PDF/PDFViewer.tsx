@@ -76,6 +76,13 @@ export default function PDFViewer({
     }
   }, [signerId]);
 
+  // Default desktop zoom so A4 forms fill the workspace cleanly without SSR mismatch
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+      setScale(1.25);
+    }
+  }, []);
+
   // Notify parent on page changes
   useEffect(() => {
     if (onPageChange) {
@@ -414,60 +421,62 @@ export default function PDFViewer({
         </div>
       )}
 
-      {/* PDF Viewer + field overlay — scrollable area */}
-      <div className="flex-1 overflow-auto bg-secondary-100">
-        <div className="relative inline-block min-w-full">
-          <DocumentViewer
-            file={showTranslated && translatedUrl ? translatedUrl : (pdfSource as File | string)}
-            onLoadSuccess={handleDocumentLoadSuccess}
-            currentPage={currentPage}
-            scale={scale}
-            watermark={watermark}
-          />
+      {/* PDF Viewer + field overlay — centered paper sheet on grey workspace */}
+      <div className="flex-1 overflow-auto bg-gray-200/80 p-4 sm:p-6">
+        <div className="min-w-fit flex justify-center">
+          <div className="relative inline-block bg-white shadow-lg ring-1 ring-black/10">
+            <DocumentViewer
+              file={showTranslated && translatedUrl ? translatedUrl : (pdfSource as File | string)}
+              onLoadSuccess={handleDocumentLoadSuccess}
+              currentPage={currentPage}
+              scale={scale}
+              watermark={watermark}
+            />
 
-          {mode === 'builder' ? (
-            <FieldPlacer
-              currentPage={currentPage}
-              scale={scale}
-              activeTool={activeTool}
-              isPlacing={isPlacing}
-              keepPlacing={keepPlacing}
-              setIsPlacing={setIsPlacing}
-              activeSignerId={activeSignerId}
-              fields={fields}
-              onChange={handleFieldChange}
-            />
-          ) : mode === 'preview' ? (
-            <div className="absolute inset-0 z-10 pointer-events-none">
-              {fields
-                .filter((f) => f.page === currentPage)
-                .map((field) => (
-                  <div
-                    key={field.id}
-                    className="absolute border-2 border-dashed border-[#D4A832] bg-[#D4A832]/15 rounded flex items-center justify-center"
-                    style={{
-                      left: field.x * scale,
-                      top: field.y * scale,
-                      width: field.width * scale,
-                      height: field.height * scale,
-                    }}
-                  >
-                    <span className="text-[10px] font-semibold uppercase tracking-wide text-[#8A6D1B]">
-                      {field.label || field.type}
-                    </span>
-                  </div>
-                ))}
-            </div>
-          ) : (
-            <FieldInteractor
-              currentPage={currentPage}
-              scale={scale}
-              fields={fields}
-              signerId={signerId}
-              onSubmit={handleSignSubmit}
-              isSubmitting={isSubmitting}
-            />
-          )}
+            {mode === 'builder' ? (
+              <FieldPlacer
+                currentPage={currentPage}
+                scale={scale}
+                activeTool={activeTool}
+                isPlacing={isPlacing}
+                keepPlacing={keepPlacing}
+                setIsPlacing={setIsPlacing}
+                activeSignerId={activeSignerId}
+                fields={fields}
+                onChange={handleFieldChange}
+              />
+            ) : mode === 'preview' ? (
+              <div className="absolute inset-0 z-10 pointer-events-none">
+                {fields
+                  .filter((f) => f.page === currentPage)
+                  .map((field) => (
+                    <div
+                      key={field.id}
+                      className="absolute border-2 border-dashed border-[#D4A832] bg-[#D4A832]/15 rounded flex items-center justify-center"
+                      style={{
+                        left: field.x * scale,
+                        top: field.y * scale,
+                        width: field.width * scale,
+                        height: field.height * scale,
+                      }}
+                    >
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-[#8A6D1B]">
+                        {field.label || field.type}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            ) : (
+              <FieldInteractor
+                currentPage={currentPage}
+                scale={scale}
+                fields={fields}
+                signerId={signerId}
+                onSubmit={handleSignSubmit}
+                isSubmitting={isSubmitting}
+              />
+            )}
+          </div>
         </div>
       </div>
     </div>

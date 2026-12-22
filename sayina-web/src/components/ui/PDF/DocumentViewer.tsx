@@ -57,7 +57,7 @@ export default function DocumentViewer({
   }, []);
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative inline-block leading-none">
       {isLoading && (
         <div className="absolute inset-0 flex items-center justify-center bg-white bg-opacity-70 z-10">
           <div className="p-4 bg-white rounded-lg shadow-lg flex items-center space-x-3">
