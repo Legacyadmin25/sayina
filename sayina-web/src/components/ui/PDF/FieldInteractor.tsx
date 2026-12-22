@@ -31,21 +31,97 @@ const isFieldCompleted = (field: Field, value: any): boolean => {
   return String(value).trim().length > 0;
 };
 
+interface SignatureFontOption {
+  id: string;
+  label: string;
+  fontFamily: string;
+  canvasFont: string;
+  previewClass: string;
+}
+
+const SIGNATURE_FONTS: SignatureFontOption[] = [
+  {
+    id: 'dancing-script',
+    label: 'Classic Cursive',
+    fontFamily: '"Dancing Script", "Brush Script MT", cursive',
+    canvasFont: '600 62px "Dancing Script", "Brush Script MT", cursive',
+    previewClass: 'text-3xl',
+  },
+  {
+    id: 'great-vibes',
+    label: 'Executive',
+    fontFamily: '"Great Vibes", "Segoe Script", cursive',
+    canvasFont: '400 66px "Great Vibes", "Segoe Script", cursive',
+    previewClass: 'text-3xl',
+  },
+  {
+    id: 'allura',
+    label: 'Formal Script',
+    fontFamily: '"Allura", "Apple Chancery", cursive',
+    canvasFont: '400 66px "Allura", "Apple Chancery", cursive',
+    previewClass: 'text-3xl',
+  },
+  {
+    id: 'caveat',
+    label: 'Natural Pen',
+    fontFamily: '"Caveat", "Segoe Script", cursive',
+    canvasFont: '600 64px "Caveat", "Segoe Script", cursive',
+    previewClass: 'text-3xl',
+  },
+  {
+    id: 'sacramento',
+    label: 'Modern Minimal',
+    fontFamily: '"Sacramento", "Segoe Script", cursive',
+    canvasFont: '400 66px "Sacramento", "Segoe Script", cursive',
+    previewClass: 'text-3xl',
+  },
+  {
+    id: 'pacifico',
+    label: 'Bold Smooth',
+    fontFamily: '"Pacifico", "Brush Script MT", cursive',
+    canvasFont: '400 54px "Pacifico", "Brush Script MT", cursive',
+    previewClass: 'text-2xl',
+  },
+];
+
+const INK_COLORS = [
+  { id: 'navy', label: 'Navy', hex: '#1e3a5f' },
+  { id: 'black', label: 'Black', hex: '#111827' },
+  { id: 'blue', label: 'Blue', hex: '#1d4ed8' },
+];
+
 /**
- * Render typed name in a clean cursive signature style onto an offscreen canvas.
+ * Render typed name in the chosen signature font & ink color onto an offscreen canvas.
  */
-const renderTypedSignatureDataUrl = (text: string): string => {
+const renderTypedSignatureDataUrl = async (
+  text: string,
+  font: SignatureFontOption,
+  inkColor: string
+): Promise<string> => {
+  const safeText = text.trim();
+  if (!safeText) return '';
+
+  // Wait briefly for the Google Font to load so canvas stamps the exact chosen style
+  if (typeof document !== 'undefined' && 'fonts' in document) {
+    try {
+      await Promise.race([
+        document.fonts.load(font.canvasFont, safeText),
+        new Promise((resolve) => setTimeout(resolve, 500)),
+      ]);
+    } catch (_) {}
+  }
+
   const canvas = document.createElement('canvas');
-  canvas.width = 480;
-  canvas.height = 140;
+  canvas.width = 600;
+  canvas.height = 160;
   const ctx = canvas.getContext('2d');
   if (!ctx) return '';
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#1e3a5f';
-  ctx.font = 'italic 54px "Brush Script MT", "Segoe Script", "Apple Chancery", Georgia, serif';
+  ctx.fillStyle = inkColor;
+  ctx.font = font.canvasFont;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
-  ctx.fillText(text.trim(), canvas.width / 2, canvas.height / 2, canvas.width - 32);
+  ctx.fillText(safeText, canvas.width / 2, canvas.height / 2, canvas.width - 40);
   return canvas.toDataURL('image/png');
 };
 
@@ -61,8 +137,11 @@ export default function FieldInteractor({
   const [activeSigField, setActiveSigField] = useState<Field | null>(null);
   const [sigTab, setSigTab] = useState<'draw' | 'type' | 'upload'>('draw');
   const [typedSignature, setTypedSignature] = useState('');
+  const [selectedFontId, setSelectedFontId] = useState<string>(SIGNATURE_FONTS[0].id);
+  const [selectedInkColor, setSelectedInkColor] = useState<string>(INK_COLORS[0].hex);
   const [uploadedPreview, setUploadedPreview] = useState<string | null>(null);
   const [adoptedSignature, setAdoptedSignature] = useState<string | null>(null);
+  const [adoptedInitials, setAdoptedInitials] = useState<string | null>(null);
   const modalCanvasRef = useRef<SignatureCanvas | null>(null);
 
   // Filter fields for this signer (when signerId === 'all' or undefined, show all passed fields)
@@ -123,7 +202,7 @@ export default function FieldInteractor({
     reader.readAsDataURL(file);
   };
 
-  const handleAdoptSignature = () => {
+  const handleAdoptSignature = async () => {
     if (!activeSigField) return;
     let dataUrl = '';
 
@@ -138,7 +217,9 @@ export default function FieldInteractor({
         toast.error('Please type your name to create a signature.');
         return;
       }
-      dataUrl = renderTypedSignatureDataUrl(typedSignature);
+      const chosenFont =
+        SIGNATURE_FONTS.find((f) => f.id === selectedFontId) || SIGNATURE_FONTS[0];
+      dataUrl = await renderTypedSignatureDataUrl(typedSignature, chosenFont, selectedInkColor);
     } else if (sigTab === 'upload') {
       if (!uploadedPreview) {
         toast.error('Please choose a signature image file.');
@@ -155,13 +236,15 @@ export default function FieldInteractor({
     handleFieldChange(activeSigField.id, dataUrl);
     if (activeSigField.type === 'signature') {
       setAdoptedSignature(dataUrl);
+    } else if (activeSigField.type === 'initials' || (activeSigField.type as string) === 'initial') {
+      setAdoptedInitials(dataUrl);
     }
     setActiveSigField(null);
   };
 
-  const handleApplyAdopted = (fieldId: string) => {
-    if (!adoptedSignature) return;
-    handleFieldChange(fieldId, adoptedSignature);
+  const handleApplyAdopted = (fieldId: string, dataUrl: string | null) => {
+    if (!dataUrl) return;
+    handleFieldChange(fieldId, dataUrl);
   };
 
   const requiredFields = relevantFields.filter((f) => f.required !== false);
@@ -236,11 +319,23 @@ export default function FieldInteractor({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleApplyAdopted(field.id);
+                            handleApplyAdopted(field.id, adoptedSignature);
                           }}
                           className="absolute -bottom-6 left-0 bg-[#1a1a1a] text-[#D4A832] text-[10px] px-2 py-0.5 rounded shadow whitespace-nowrap hover:bg-black"
                         >
                           Reuse Signature
+                        </button>
+                      )}
+                      {adoptedInitials && (field.type === 'initials' || (field.type as string) === 'initial') && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleApplyAdopted(field.id, adoptedInitials);
+                          }}
+                          className="absolute -bottom-6 left-0 bg-[#1a1a1a] text-[#D4A832] text-[10px] px-2 py-0.5 rounded shadow whitespace-nowrap hover:bg-black"
+                        >
+                          Reuse Initials
                         </button>
                       )}
                     </div>
@@ -322,7 +417,7 @@ export default function FieldInteractor({
               <div className="border-2 border-dashed border-gray-300 rounded-lg bg-gray-50 overflow-hidden">
                 <SignatureCanvas
                   ref={modalCanvasRef}
-                  penColor="#1e3a5f"
+                  penColor={selectedInkColor}
                   canvasProps={{
                     width: 440,
                     height: 160,
@@ -331,7 +426,21 @@ export default function FieldInteractor({
                 />
               </div>
               <div className="flex justify-between items-center text-xs text-gray-500">
-                <span>Sign above using your mouse or finger</span>
+                <div className="flex items-center gap-2">
+                  <span>Ink:</span>
+                  {INK_COLORS.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setSelectedInkColor(c.hex)}
+                      title={c.label}
+                      className={`h-5 w-5 rounded-full border-2 cursor-pointer transition-transform ${
+                        selectedInkColor === c.hex ? 'border-[#D4A832] scale-110' : 'border-gray-300'
+                      }`}
+                      style={{ backgroundColor: c.hex }}
+                    />
+                  ))}
+                </div>
                 <button
                   type="button"
                   onClick={() => modalCanvasRef.current?.clear()}
@@ -345,24 +454,69 @@ export default function FieldInteractor({
 
           {sigTab === 'type' && (
             <div className="space-y-3">
-              <input
-                type="text"
-                value={typedSignature}
-                onChange={(e) => setTypedSignature(e.target.value)}
-                placeholder={activeSigField?.type === 'signature' ? 'Type your full name' : 'Type your initials'}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#D4A832]"
-              />
-              <div className="border-2 border-dashed border-gray-300 rounded-lg bg-gray-50 h-28 flex items-center justify-center px-4 overflow-hidden">
-                {typedSignature.trim() ? (
-                  <span
-                    className="text-4xl text-[#1e3a5f] italic select-none truncate"
-                    style={{ fontFamily: '"Brush Script MT", "Segoe Script", Georgia, serif' }}
-                  >
-                    {typedSignature}
-                  </span>
-                ) : (
-                  <span className="text-sm text-gray-400">Preview will appear here</span>
-                )}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                <input
+                  type="text"
+                  value={typedSignature}
+                  onChange={(e) => setTypedSignature(e.target.value)}
+                  placeholder={activeSigField?.type === 'signature' ? 'Type your full name' : 'Type your initials'}
+                  className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#D4A832]"
+                />
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-xs text-gray-500">Ink:</span>
+                  {INK_COLORS.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setSelectedInkColor(c.hex)}
+                      title={c.label}
+                      className={`h-6 w-6 rounded-full border-2 cursor-pointer transition-transform ${
+                        selectedInkColor === c.hex ? 'border-[#D4A832] scale-110' : 'border-gray-300'
+                      }`}
+                      style={{ backgroundColor: c.hex }}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <p className="text-xs text-gray-500">Select a signature style:</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-64 overflow-y-auto pr-0.5">
+                {SIGNATURE_FONTS.map((font) => {
+                  const isSelected = selectedFontId === font.id;
+                  const displayText =
+                    typedSignature.trim() ||
+                    (activeSigField?.type === 'signature' ? 'Your Signature' : 'JS');
+                  return (
+                    <button
+                      key={font.id}
+                      type="button"
+                      onClick={() => setSelectedFontId(font.id)}
+                      className={`text-left rounded-lg border-2 px-3 py-2.5 transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'border-[#D4A832] bg-[#FEF8E2]'
+                          : 'border-gray-200 bg-gray-50 hover:border-gray-300'
+                      }`}
+                    >
+                      <div
+                        className={`${font.previewClass} leading-tight truncate select-none min-h-[38px] flex items-center`}
+                        style={{
+                          fontFamily: font.fontFamily,
+                          color: typedSignature.trim() ? selectedInkColor : '#9ca3af',
+                        }}
+                      >
+                        {displayText}
+                      </div>
+                      <div className="mt-1 flex items-center justify-between">
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">
+                          {font.label}
+                        </span>
+                        {isSelected && (
+                          <span className="text-[10px] font-bold text-[#8A6D1B]">Selected</span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -394,7 +548,7 @@ export default function FieldInteractor({
             </Button>
             <Button
               onClick={handleAdoptSignature}
-              className="bg-[#D4A832] hover:bg-[#c49a28] text-white"
+              className="bg-[#D4A832] hover:bg-[#c49a28] text-[#1a1a1a] font-semibold"
             >
               Adopt &amp; Apply
             </Button>
