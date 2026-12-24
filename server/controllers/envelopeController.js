@@ -1288,7 +1288,7 @@ const getEnvelopeForSigning = async (req, res, next) => {
     // Get envelope
     const envelope = await db('envelopes')
       .where({ id: envelope_id })
-      .select('id', 'name', 'status', 'org_id', 'expiry_days')
+      .select('id', 'name', 'status', 'org_id', 'expiry_days', 'source_template_id')
       .first();
 
     if (!envelope) {
@@ -1327,6 +1327,15 @@ const getEnvelopeForSigning = async (req, res, next) => {
       .where({ document_id: document.id, signer_id: signer_id })
       .select('*');
 
+    let requiresOTP = Boolean(signer.phone);
+    if (envelope.source_template_id) {
+      const sourceTemplate = await db('templates')
+        .where({ id: envelope.source_template_id })
+        .select('require_otp')
+        .first();
+      requiresOTP = Boolean(sourceTemplate?.require_otp && signer.phone);
+    }
+
     res.status(200).json({
       envelope: {
         id: envelope.id,
@@ -1346,7 +1355,7 @@ const getEnvelopeForSigning = async (req, res, next) => {
         compliance_given: Boolean(signer.compliance_given),
       },
       fields,
-      requiresOTP: Boolean(signer.phone),
+      requiresOTP,
     });
   } catch (error) {
     next(error);

@@ -298,8 +298,52 @@ export interface Template {
   is_public: boolean;
   is_owner: boolean;
   field_count?: number;
+  public_form_enabled?: boolean;
+  public_slug?: string | null;
+  public_form_title?: string | null;
+  public_form_intro?: string | null;
+  require_otp?: boolean;
+  submission_count?: number;
   created_at: string;
   created_by: { id: string; name: string; email: string } | null;
+}
+
+export interface PublicFormInfo {
+  id: string;
+  slug: string;
+  title: string;
+  intro: string | null;
+  description: string | null;
+  org_name: string;
+  require_otp: boolean;
+  field_count: number;
+  file_name: string;
+}
+
+export interface PublicFormSettingsPayload {
+  enabled: boolean;
+  slug?: string;
+  title?: string;
+  intro?: string;
+  require_otp?: boolean;
+}
+
+export interface FormSubmission {
+  envelope_id: string;
+  status: string;
+  created_at: string;
+  completed_at: string | null;
+  completed_sha256_hash: string | null;
+  signer_name: string;
+  signer_email: string;
+  signer_phone: string;
+  signer_status: string;
+  fields: Array<{
+    label: string;
+    type: string;
+    page: number;
+    value: string;
+  }>;
 }
 
 export interface TemplateDetail extends Template {
@@ -381,6 +425,75 @@ export async function createTemplateFromEnvelope(
 
 export async function deleteTemplate(templateId: string): Promise<void> {
   return apiRequest<void>(`/templates/${templateId}`, { method: 'DELETE' });
+}
+
+export async function updatePublicFormSettings(
+  templateId: string,
+  payload: PublicFormSettingsPayload
+): Promise<Template> {
+  const res = await apiRequest<{ data: Template }>(`/forms/${templateId}/settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.data;
+}
+
+export async function getFormSubmissions(
+  templateId: string
+): Promise<{
+  template: { id: string; name: string; public_slug: string | null; submission_count: number };
+  count: number;
+  data: FormSubmission[];
+}> {
+  return apiRequest(`/forms/${templateId}/submissions`, { method: 'GET' });
+}
+
+export async function downloadFormSubmissionsCsv(
+  templateId: string,
+  filename: string = 'form-submissions.csv'
+): Promise<void> {
+  const token = getToken();
+  const res = await fetch(`${API_BASE_URL}/forms/${templateId}/submissions/export`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    throw new Error('Could not export submissions CSV.');
+  }
+  const blob = await res.blob();
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(url);
+}
+
+export async function getPublicForm(slug: string): Promise<PublicFormInfo> {
+  const res = await fetch(`${API_BASE_URL}/forms/public/${encodeURIComponent(slug)}`);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(body?.message || 'This form is not available.');
+  }
+  return body.data;
+}
+
+export async function startPublicForm(
+  slug: string,
+  payload: { name: string; email: string; phone?: string }
+): Promise<{ envelope_id: string; signing_token: string; signing_url: string }> {
+  const res = await fetch(`${API_BASE_URL}/forms/public/${encodeURIComponent(slug)}/start`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(body?.message || 'Could not start signing session.');
+  }
+  return body.data;
 }
 
 // Check if organization requires watermark (free tier)

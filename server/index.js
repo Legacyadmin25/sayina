@@ -30,6 +30,7 @@ const analyticsRoutes = require('./routes/analyticsRoutes');
 const reportRoutes = require('./routes/reportRoutes');
 const contactRoutes = require('./routes/contactRoutes');
 const aiFieldRoutes = require('./routes/aiFieldRoutes');
+const publicFormRoutes = require('./routes/publicFormRoutes');
 
 // Import schedulers
 const { scheduleUsageAlerts } = require('./schedulers/usageAlertScheduler');
@@ -182,6 +183,7 @@ app.use('/api/v1/analytics', analyticsRoutes);
 app.use('/api/v1/reports', reportRoutes);
 app.use('/api/v1/contacts', contactRoutes);
 app.use('/api/v1/ai', aiFieldRoutes);
+app.use('/api/v1/forms', publicFormRoutes);
 
 // Disabled for v1 launch (unmigrated / mock enterprise modules)
 // app.use('/api/v1/api-keys', apiKeyRoutes);

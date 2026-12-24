@@ -38,6 +38,10 @@ const {
   deduplicateFields,
   isTransientGeminiError,
 } = require('../server/services/aiFieldDetectionService');
+const {
+  slugifyPublicForm,
+  escapeCsvCell,
+} = require('../server/controllers/publicFormController');
 
 afterAll(async () => {
   try {
@@ -407,5 +411,41 @@ describe('AI Field Detection Coordinate Mapping', () => {
     expect(isTransientGeminiError({ status: 503, message: 'high demand' })).toBe(true);
     expect(isTransientGeminiError({ message: '429 rate limit exceeded' })).toBe(true);
     expect(isTransientGeminiError({ status: 401, message: 'API key not valid' })).toBe(false);
+  });
+});
+
+describe('Public Signable Forms (Phase 1)', () => {
+  test('slugifyPublicForm generates clean URL slugs and handles empty/special input', () => {
+    expect(slugifyPublicForm('New Client Joining Form (2026)!')).toBe('new-client-joining-form-2026');
+    expect(slugifyPublicForm('  ---Hello___World---  ')).toBe('hello-world');
+    expect(slugifyPublicForm('!!!', 'nda')).toMatch(/^nda-[a-f0-9]{6}$/);
+  });
+
+  test('escapeCsvCell quotes commas/quotes and neutralizes Excel formula injection', () => {
+    expect(escapeCsvCell('Hello, "World"')).toBe('"Hello, ""World"""');
+    expect(escapeCsvCell('=SUM(A1:A2)')).toBe("'=SUM(A1:A2)");
+    expect(escapeCsvCell('+cmd|calc')).toBe("'+cmd|calc");
+    expect(escapeCsvCell('-1+1')).toBe("'-1+1");
+    expect(escapeCsvCell('@SUM(1)')).toBe("'@SUM(1)");
+    expect(escapeCsvCell(null)).toBe('');
+  });
+
+  test('protected public form owner routes require authentication (401)', async () => {
+    const settingsRes = await request(app)
+      .put('/api/v1/forms/00000000-0000-0000-0000-000000000000/settings')
+      .send({ enabled: true });
+    expect(settingsRes.status).toBe(401);
+
+    const subsRes = await request(app)
+      .get('/api/v1/forms/00000000-0000-0000-0000-000000000000/submissions');
+    expect(subsRes.status).toBe(401);
+  });
+
+  test('POST /api/v1/forms/public/:slug/start rejects missing name/email with 400', async () => {
+    const res = await request(app)
+      .post('/api/v1/forms/public/test-slug/start')
+      .send({ name: 'A', email: 'not-an-email' });
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
   });
 });

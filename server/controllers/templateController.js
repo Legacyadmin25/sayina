@@ -170,7 +170,25 @@ const getTemplates = async (req, res, next) => {
 
     // Get templates
     const templates = await query
-      .select('id', 'name', 'description', 'category', 'file_name', 'file_size', 'file_type', 'is_public', 'created_at', 'created_by', 'org_id')
+      .select(
+        'id',
+        'name',
+        'description',
+        'category',
+        'file_name',
+        'file_size',
+        'file_type',
+        'is_public',
+        'public_form_enabled',
+        'public_slug',
+        'public_form_title',
+        'public_form_intro',
+        'require_otp',
+        'submission_count',
+        'created_at',
+        'created_by',
+        'org_id'
+      )
       .orderBy('created_at', 'desc');
 
     // Get user details and saved field counts for templates
