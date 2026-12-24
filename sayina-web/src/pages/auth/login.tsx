@@ -30,14 +30,25 @@ export default function Login() {
       }
 
       const authToken = data.data?.token || data.token;
+      const refreshToken = data.data?.refresh_token || data.refresh_token;
       if (!authToken) {
         throw new Error('Authentication token missing from server response.');
       }
       localStorage.setItem('token', authToken);
+      if (refreshToken) localStorage.setItem('refreshToken', refreshToken);
       if (data.data?.user?.role) localStorage.setItem('sayina_user_role', data.data.user.role);
       if (data.data?.user?.first_name) localStorage.setItem('sayina_user_name', `${data.data.user.first_name} ${data.data.user.last_name || ''}`.trim());
       if (data.data?.user?.email) localStorage.setItem('sayina_user_email', data.data.user.email);
-      router.push('/dashboard');
+
+      const rawNext = router.query.next;
+      const safeNext =
+        typeof rawNext === 'string' &&
+        rawNext.startsWith('/') &&
+        !rawNext.startsWith('//') &&
+        !rawNext.startsWith('/auth')
+          ? rawNext
+          : '/dashboard';
+      router.push(safeNext);
     } catch (err: any) {
       setError(err.message || 'An error occurred. Please try again.');
     } finally {
@@ -72,6 +83,12 @@ export default function Login() {
           </p>
 
           <div className="bg-white rounded-2xl shadow-lg border border-secondary-100 p-8">
+
+            {router.query.expired === '1' && !error && (
+              <div className="mb-5 p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-sm">
+                Your session expired — please sign in again to continue.
+              </div>
+            )}
 
             {error && (
               <div className="mb-5 p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">

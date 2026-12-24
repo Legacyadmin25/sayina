@@ -51,6 +51,9 @@ const protect = async (req, res, next) => {
       req.user = user;
       next();
     } catch (error) {
+      if (error && error.name === 'TokenExpiredError') {
+        return next(new ApiError(401, 'Session expired, please sign in again'));
+      }
       return next(new ApiError(401, 'Not authorized, invalid token'));
     }
   } catch (error) {
@@ -230,6 +233,9 @@ const protectOrSigner = async (req, res, next) => {
         next();
       }
     } catch (error) {
+      if (error && error.name === 'TokenExpiredError') {
+        return next(new ApiError(401, 'Session expired, please sign in again'));
+      }
       return next(new ApiError(401, 'Not authorized, invalid token'));
     }
   } catch (error) {

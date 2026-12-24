@@ -3,6 +3,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useState, useEffect, ReactNode } from 'react';
 import { useRouter } from 'next/router';
+import { tryRefreshAccessToken, handleExpiredSession } from '@/lib/api/api';
 
 export type ActivePage = 'dashboard' | 'envelopes' | 'bulk' | 'forms' | 'templates' | 'contacts' | 'reports' | 'account' | 'billing' | 'promo-codes';
 
@@ -47,30 +48,43 @@ export function DashboardLayout({ children, title = 'Dashboard', activePage }: D
 
     const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1';
 
-    // Sync live role & profile name from backend so admin promotions unlock immediately on refresh
-    fetch(`${apiBase}/auth/profile`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        const liveUser = data?.data?.user;
-        if (!liveUser) return;
-        const liveRole = liveUser.role || '';
-        if (liveRole) {
-          localStorage.setItem('sayina_user_role', liveRole);
-          setIsAdmin(liveRole === 'admin');
+    // Sync live role & profile name from backend (silently refresh token on 401)
+    const syncProfile = async (activeToken: string) => {
+      let r = await fetch(`${apiBase}/auth/profile`, {
+        headers: { Authorization: `Bearer ${activeToken}` },
+      });
+      if (r.status === 401) {
+        const refreshed = await tryRefreshAccessToken();
+        if (refreshed) {
+          r = await fetch(`${apiBase}/auth/profile`, {
+            headers: { Authorization: `Bearer ${refreshed}` },
+          });
         }
-        if (!storedName && (liveUser.first_name || liveUser.last_name)) {
-          const fullName = `${liveUser.first_name || ''} ${liveUser.last_name || ''}`.trim();
-          if (fullName) {
-            localStorage.setItem('sayina_user_name', fullName);
-            setUserName(fullName);
-            const parts = fullName.split(' ');
-            setUserInitials(parts.length >= 2 ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase() : fullName.slice(0, 2).toUpperCase());
-          }
+        if (r.status === 401) {
+          handleExpiredSession();
+          return;
         }
-      })
-      .catch(() => {});
+      }
+      if (!r.ok) return;
+      const data = await r.json().catch(() => null);
+      const liveUser = data?.data?.user;
+      if (!liveUser) return;
+      const liveRole = liveUser.role || '';
+      if (liveRole) {
+        localStorage.setItem('sayina_user_role', liveRole);
+        setIsAdmin(liveRole === 'admin');
+      }
+      if (!storedName && (liveUser.first_name || liveUser.last_name)) {
+        const fullName = `${liveUser.first_name || ''} ${liveUser.last_name || ''}`.trim();
+        if (fullName) {
+          localStorage.setItem('sayina_user_name', fullName);
+          setUserName(fullName);
+          const parts = fullName.split(' ');
+          setUserInitials(parts.length >= 2 ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase() : fullName.slice(0, 2).toUpperCase());
+        }
+      }
+    };
+    syncProfile(token).catch(() => {});
 
     fetch(`${apiBase}/billing/subscription`, {
       headers: { Authorization: `Bearer ${token}` },

@@ -47,22 +47,93 @@ const getToken = (): string | null => {
   return localStorage.getItem('token');
 };
 
-// Base API request with authentication
+const AUTH_STORAGE_KEYS = [
+  'token',
+  'refreshToken',
+  'sayina_user_name',
+  'sayina_user_email',
+  'sayina_user_role',
+];
+
+export function clearAuthStorage(): void {
+  if (typeof window === 'undefined') return;
+  AUTH_STORAGE_KEYS.forEach((k) => localStorage.removeItem(k));
+}
+
+let inFlightRefresh: Promise<string | null> | null = null;
+
+export async function tryRefreshAccessToken(): Promise<string | null> {
+  if (typeof window === 'undefined') return null;
+  if (inFlightRefresh) return inFlightRefresh;
+
+  const refreshToken = localStorage.getItem('refreshToken');
+  if (!refreshToken || refreshToken === 'undefined') return null;
+
+  inFlightRefresh = (async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+      if (!res.ok) return null;
+      const body = await res.json().catch(() => null);
+      const nextToken = body?.data?.token || body?.token;
+      const nextRefresh = body?.data?.refresh_token || body?.refresh_token;
+      if (!nextToken) return null;
+      localStorage.setItem('token', nextToken);
+      if (nextRefresh) localStorage.setItem('refreshToken', nextRefresh);
+      return nextToken;
+    } catch {
+      return null;
+    } finally {
+      inFlightRefresh = null;
+    }
+  })();
+
+  return inFlightRefresh;
+}
+
+export function handleExpiredSession(): void {
+  if (typeof window === 'undefined') return;
+  clearAuthStorage();
+  const path = window.location.pathname || '';
+  if (path.startsWith('/auth') || path.startsWith('/f/') || path.startsWith('/sign/')) {
+    return;
+  }
+  const nextParam = encodeURIComponent(path + (window.location.search || ''));
+  window.location.href = `/auth/login?expired=1&next=${nextParam}`;
+}
+
+// Base API request with authentication & silent refresh on 401
 export async function apiRequest<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
   const token = getToken();
+  const isAuthEndpoint = endpoint.startsWith('/auth/login') || endpoint.startsWith('/auth/refresh');
 
-  const headers = {
-    ...(options.headers || {}),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
+  const performFetch = (authToken: string | null) =>
+    fetch(`${API_BASE_URL}${endpoint}`, {
+      ...options,
+      headers: {
+        ...(options.headers || {}),
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
+    });
 
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    ...options,
-    headers,
-  });
+  let response = await performFetch(token);
+
+  if (response.status === 401 && token && !isAuthEndpoint) {
+    const refreshedToken = await tryRefreshAccessToken();
+    if (refreshedToken) {
+      response = await performFetch(refreshedToken);
+    }
+    if (response.status === 401) {
+      handleExpiredSession();
+      throw new Error('Session expired. Please sign in again.');
+    }
+  }
 
   if (!response.ok) {
     let message = `API error: ${response.status}`;
