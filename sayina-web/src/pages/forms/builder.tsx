@@ -1,4 +1,4 @@
-import { useState, useEffect, DragEvent } from 'react';
+import { useState, useEffect, DragEvent, ReactNode } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
 import QRCode from 'qrcode';
@@ -28,6 +28,123 @@ const FIELD_PALETTE: Array<{ type: BuilderFieldType; label: string; hint: string
   { type: 'checkbox', label: 'Checkbox (Yes/No)', hint: 'Consent / toggle' },
   { type: 'file', label: 'File Upload', hint: 'ID copy / proof of address' },
 ];
+
+const FIELD_TYPE_LABELS: Record<BuilderFieldType, string> = {
+  section: 'Section',
+  text: 'Short Text',
+  textarea: 'Long Answer',
+  email: 'Email',
+  phone: 'Phone',
+  number: 'Number',
+  date: 'Date',
+  dropdown: 'Dropdown',
+  radio: 'Single Choice',
+  checkbox: 'Checkbox',
+  file: 'File Upload',
+};
+
+function FieldTypeIcon({ type, className = 'w-3.5 h-3.5' }: { type: BuilderFieldType; className?: string }) {
+  const icons: Record<BuilderFieldType, ReactNode> = {
+    section: <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h10M4 18h16" />,
+    text: <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M12 7v11" />,
+    textarea: <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 10h16M4 14h12M4 18h8" />,
+    email: <path strokeLinecap="round" strokeLinejoin="round" d="M3 8l9 6 9-6M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />,
+    phone: <path strokeLinecap="round" strokeLinejoin="round" d="M3 5a2 2 0 012-2h2.28a1 1 0 01.95.68l1.2 3.6a1 1 0 01-.5 1.2L7.6 9.15a11.04 11.04 0 007.25 7.25l.67-1.33a1 1 0 011.2-.5l3.6 1.2a1 1 0 01.68.95V19a2 2 0 01-2 2h-1C9.72 21 3 14.28 3 6V5z" />,
+    number: <path strokeLinecap="round" strokeLinejoin="round" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14" />,
+    date: <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />,
+    dropdown: <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />,
+    radio: <><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" /></>,
+    checkbox: <><rect x="4" y="4" width="16" height="16" rx="3" /><path strokeLinecap="round" strokeLinejoin="round" d="M8.5 12.5l2.5 2.5 4.5-5" /></>,
+    file: <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />,
+  };
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+      {icons[type]}
+    </svg>
+  );
+}
+
+function FieldMiniPreview({ field }: { field: BuilderField }) {
+  if (field.type === 'section') {
+    return <div className="h-0.5 w-full rounded-full bg-[#D4A832]/45 mt-2" />;
+  }
+  if (field.type === 'textarea') {
+    return (
+      <div className="mt-2.5 h-14 w-full rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2 text-xs text-gray-400">
+        {field.placeholder || 'Long text answer...'}
+      </div>
+    );
+  }
+  if (field.type === 'dropdown') {
+    return (
+      <div className="mt-2.5 h-9 w-full rounded-lg border border-gray-200 bg-gray-50/70 px-3 flex items-center justify-between text-xs text-gray-400">
+        <span className="truncate">{field.options?.[0] ? `Select: ${field.options.filter(Boolean).join(', ')}` : 'Select an option...'}</span>
+        <svg className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </div>
+    );
+  }
+  if (field.type === 'radio') {
+    const opts = (field.options || []).filter(Boolean);
+    return (
+      <div className="mt-2.5 flex flex-wrap gap-1.5">
+        {(opts.length > 0 ? opts : ['Option 1', 'Option 2']).slice(0, 5).map((opt, idx) => (
+          <span
+            key={idx}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-gray-200 bg-gray-50/70 text-xs text-gray-600"
+          >
+            <span className="w-2.5 h-2.5 rounded-full border border-gray-400" />
+            {opt}
+          </span>
+        ))}
+      </div>
+    );
+  }
+  if (field.type === 'checkbox') {
+    return (
+      <div className="mt-2.5 flex items-center gap-2 text-xs text-gray-500">
+        <span className="w-4 h-4 rounded border border-gray-300 bg-gray-50 flex-shrink-0" />
+        <span>Yes / No confirmation</span>
+      </div>
+    );
+  }
+  if (field.type === 'file') {
+    return (
+      <div className="mt-2.5 rounded-lg border border-dashed border-gray-300 bg-gray-50/60 px-3 py-2.5 flex items-center gap-2 text-xs text-gray-500">
+        <FieldTypeIcon type="file" className="w-4 h-4 text-[#B58C1E] flex-shrink-0" />
+        <span>PDF, JPG, or PNG upload (max 5 MB)</span>
+      </div>
+    );
+  }
+  const placeholderFallback =
+    field.type === 'date'
+      ? 'DD / MM / YYYY'
+      : field.type === 'email'
+        ? 'name@company.co.za'
+        : field.type === 'phone'
+          ? '082 123 4567'
+          : field.type === 'number'
+            ? '0'
+            : 'Short answer...';
+  return (
+    <div className="mt-2.5 h-9 w-full rounded-lg border border-gray-200 bg-gray-50/70 px-3 flex items-center justify-between text-xs text-gray-400">
+      <span className="truncate">{field.placeholder || placeholderFallback}</span>
+      {field.type === 'date' && <FieldTypeIcon type="date" className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />}
+    </div>
+  );
+}
+
+function evaluatePreviewCondition(field: BuilderField, answers: Record<string, string>): boolean {
+  const cond = field.condition;
+  if (!cond || !cond.field_id) return true;
+  const actual = String(answers[cond.field_id] ?? '').trim().toLowerCase();
+  const expected = String(cond.value ?? '').trim().toLowerCase();
+  if (cond.operator === 'equals') return actual === expected;
+  if (cond.operator === 'not_equals') return actual !== expected;
+  if (cond.operator === 'contains') return expected !== '' && actual.includes(expected);
+  return true;
+}
 
 const PRESETS: Record<
   string,
@@ -105,6 +222,9 @@ export default function FormBuilderPage() {
   const editId = typeof router.query.id === 'string' ? router.query.id : '';
   const presetKey = typeof router.query.preset === 'string' ? router.query.preset : '';
 
+  const [mode, setMode] = useState<'edit' | 'preview'>('edit');
+  const [previewAnswers, setPreviewAnswers] = useState<Record<string, string>>({});
+
   const [loadingExisting, setLoadingExisting] = useState(false);
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
@@ -157,7 +277,13 @@ export default function FormBuilderPage() {
       setIntro(p.intro);
       setTermsText(p.terms);
       setRequireOtp(p.requireOtp);
-      setFields(p.fields.map((f) => ({ ...f, options: f.options ? [...f.options] : undefined, condition: f.condition ? { ...f.condition } : null })));
+      setFields(
+        p.fields.map((f) => ({
+          ...f,
+          options: f.options ? [...f.options] : undefined,
+          condition: f.condition ? { ...f.condition } : null,
+        }))
+      );
       if (p.fields[0]) setSelectedId(p.fields[0].id);
     }
   }, [router.isReady, editId, presetKey]);
@@ -206,6 +332,7 @@ export default function FormBuilderPage() {
     };
     setFields((prev) => [...prev, next]);
     setSelectedId(next.id);
+    setMode('edit');
   };
 
   const updateField = (id: string, patch: Partial<BuilderField>) => {
@@ -214,9 +341,9 @@ export default function FormBuilderPage() {
 
   const removeField = (id: string) => {
     setFields((prev) => {
-      const next = prev.filter((f) => f.id !== id).map((f) =>
-        f.condition?.field_id === id ? { ...f, condition: null } : f
-      );
+      const next = prev
+        .filter((f) => f.id !== id)
+        .map((f) => (f.condition?.field_id === id ? { ...f, condition: null } : f));
       if (selectedId === id) setSelectedId(next[0]?.id || '');
       return next;
     });
@@ -305,9 +432,10 @@ export default function FormBuilderPage() {
 
   const selectedIndex = fields.findIndex((f) => f.id === selectedId);
   const selectedField = selectedIndex >= 0 ? fields[selectedIndex] : null;
-  const earlierConditionSources = selectedIndex > 0
-    ? fields.slice(0, selectedIndex).filter((f) => f.type !== 'section' && f.type !== 'file')
-    : [];
+  const earlierConditionSources =
+    selectedIndex > 0
+      ? fields.slice(0, selectedIndex).filter((f) => f.type !== 'section' && f.type !== 'file')
+      : [];
 
   const copyText = async (text: string, label: string) => {
     try {
@@ -328,38 +456,249 @@ export default function FormBuilderPage() {
     a.remove();
   };
 
+  const labelClass = 'block text-[13px] font-medium text-gray-700 mb-1.5';
+  const inputClass =
+    'w-full rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#D4A832]/40 focus:border-[#D4A832] transition-shadow';
+
   return (
     <DashboardLayout title={editId ? 'Edit Form Builder' : 'Form Builder'} activePage="forms">
       {/* Top Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <div className="flex items-center gap-3">
-          <Link href="/forms" className="text-xs font-semibold text-gray-500 hover:text-gray-900">
-            ← Back to Forms
+        <div className="flex items-center gap-3 min-w-0">
+          <Link
+            href="/forms"
+            className="inline-flex items-center gap-1 text-xs font-medium text-gray-500 hover:text-gray-900 whitespace-nowrap"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+            </svg>
+            Back to Forms
           </Link>
-          <span className="text-gray-300">|</span>
-          <p className="text-xs text-gray-500">
+          <span className="text-gray-300 hidden sm:inline">|</span>
+          <p className="text-xs text-gray-500 hidden sm:block truncate">
             No PDF needed — Sayina auto-generates a branded signed A4 PDF for every submission.
           </p>
         </div>
-        <button
-          onClick={handleSave}
-          disabled={saving || loadingExisting}
-          className="bg-[#D4A832] hover:bg-[#c49a28] text-[#141414] font-bold px-5 py-2 rounded-lg text-sm transition-colors disabled:opacity-60"
-        >
-          {saving ? 'Saving...' : editId ? 'Save Changes' : enabled ? 'Publish Form Live' : 'Save Draft'}
-        </button>
+
+        <div className="flex items-center gap-2.5">
+          {/* Edit / Preview Segmented Toggle */}
+          <div className="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200">
+            <button
+              type="button"
+              onClick={() => setMode('edit')}
+              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                mode === 'edit' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'
+              }`}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('preview')}
+              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                mode === 'preview' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'
+              }`}
+            >
+              Preview
+            </button>
+          </div>
+
+          <button
+            onClick={handleSave}
+            disabled={saving || loadingExisting}
+            className="bg-[#D4A832] hover:bg-[#c49a28] text-[#141414] font-semibold px-5 py-2 rounded-lg text-sm transition-colors disabled:opacity-60 whitespace-nowrap"
+          >
+            {saving ? 'Saving...' : editId ? 'Save Changes' : enabled ? 'Publish Form Live' : 'Save Draft'}
+          </button>
+        </div>
       </div>
 
       {loadingExisting ? (
-        <div className="bg-white rounded-xl p-12 text-center shadow-sm">
+        <div className="bg-white rounded-xl p-12 text-center shadow-sm border border-gray-100">
           <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-[#D4A832] border-t-transparent mb-2" />
           <p className="text-sm text-gray-400">Loading form builder...</p>
         </div>
+      ) : mode === 'preview' ? (
+        /* Live Interactive Preview Mode */
+        <div className="max-w-2xl mx-auto">
+          <div className="mb-3 flex items-center justify-between text-xs text-gray-500">
+            <span>Live respondent preview (conditional logic works here)</span>
+            <button
+              type="button"
+              onClick={() => setPreviewAnswers({})}
+              className="text-[#8A6D1B] font-medium hover:underline"
+            >
+              Reset preview answers
+            </button>
+          </div>
+
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+            <div className="h-1.5 bg-gradient-to-r from-[#141414] via-[#D4A832] to-[#141414]" />
+            <div className="p-6 sm:p-8 space-y-5">
+              <div>
+                <h2 className="text-2xl font-semibold tracking-tight text-[#141414]">
+                  {title.trim() || 'Untitled Signable Form'}
+                </h2>
+                {intro.trim() && (
+                  <p className="text-sm text-gray-600 mt-1.5 leading-relaxed whitespace-pre-line">{intro}</p>
+                )}
+              </div>
+
+              <div className="space-y-3.5 pt-2">
+                <div className="border-b border-[#D4A832]/40 pb-1.5 text-xs font-semibold uppercase tracking-wider text-gray-700">
+                  Your Details
+                </div>
+                <div>
+                  <label className={labelClass}>Full Name <span className="text-red-500">*</span></label>
+                  <input type="text" disabled placeholder="e.g. Thabo Mokoena" className={inputClass + ' bg-gray-50/60'} />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className={labelClass}>Email Address <span className="text-red-500">*</span></label>
+                    <input type="email" disabled placeholder="e.g. thabo@company.co.za" className={inputClass + ' bg-gray-50/60'} />
+                  </div>
+                  <div>
+                    <label className={labelClass}>
+                      Mobile Number {requireOtp ? <span className="text-red-500">*</span> : <span className="text-gray-400 font-normal">(optional)</span>}
+                    </label>
+                    <input type="tel" disabled placeholder="e.g. 082 123 4567" className={inputClass + ' bg-gray-50/60'} />
+                  </div>
+                </div>
+              </div>
+
+              {fields.map((field) => {
+                if (!evaluatePreviewCondition(field, previewAnswers)) return null;
+                if (field.type === 'section') {
+                  return (
+                    <div
+                      key={field.id}
+                      className="border-b border-[#D4A832]/40 pb-1.5 pt-2 text-xs font-semibold uppercase tracking-wider text-gray-700"
+                    >
+                      {field.label}
+                    </div>
+                  );
+                }
+                if (field.type === 'checkbox') {
+                  return (
+                    <label key={field.id} className="flex items-start gap-2.5 bg-[#F9F8F5] border border-gray-200 rounded-lg p-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={previewAnswers[field.id] === 'Yes'}
+                        onChange={(e) => setPreviewAnswers((p) => ({ ...p, [field.id]: e.target.checked ? 'Yes' : '' }))}
+                        className="mt-0.5 h-4 w-4 accent-[#D4A832]"
+                      />
+                      <span className="text-sm text-gray-800">
+                        {field.label} {field.required && <span className="text-red-500">*</span>}
+                      </span>
+                    </label>
+                  );
+                }
+                if (field.type === 'radio') {
+                  return (
+                    <div key={field.id}>
+                      <div className={labelClass}>{field.label} {field.required && <span className="text-red-500">*</span>}</div>
+                      <div className="flex flex-wrap gap-2">
+                        {(field.options || []).filter(Boolean).map((opt) => {
+                          const active = previewAnswers[field.id] === opt;
+                          return (
+                            <button
+                              key={opt}
+                              type="button"
+                              onClick={() => setPreviewAnswers((p) => ({ ...p, [field.id]: opt }))}
+                              className={`px-3.5 py-2 rounded-lg text-sm font-medium border transition-colors ${
+                                active
+                                  ? 'bg-[#141414] text-[#D4A832] border-[#141414]'
+                                  : 'bg-white text-gray-700 border-gray-300 hover:border-[#D4A832]'
+                              }`}
+                            >
+                              {opt}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                }
+                if (field.type === 'dropdown') {
+                  return (
+                    <div key={field.id}>
+                      <label className={labelClass}>{field.label} {field.required && <span className="text-red-500">*</span>}</label>
+                      <select
+                        value={previewAnswers[field.id] || ''}
+                        onChange={(e) => setPreviewAnswers((p) => ({ ...p, [field.id]: e.target.value }))}
+                        className={inputClass}
+                      >
+                        <option value="">Select an option...</option>
+                        {(field.options || []).filter(Boolean).map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                }
+                if (field.type === 'textarea') {
+                  return (
+                    <div key={field.id}>
+                      <label className={labelClass}>{field.label} {field.required && <span className="text-red-500">*</span>}</label>
+                      <textarea
+                        rows={3}
+                        value={previewAnswers[field.id] || ''}
+                        onChange={(e) => setPreviewAnswers((p) => ({ ...p, [field.id]: e.target.value }))}
+                        placeholder={field.placeholder || ''}
+                        className={inputClass}
+                      />
+                    </div>
+                  );
+                }
+                if (field.type === 'file') {
+                  return (
+                    <div key={field.id}>
+                      <label className={labelClass}>{field.label} {field.required && <span className="text-red-500">*</span>}</label>
+                      <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50/60 px-4 py-4 text-center text-xs text-gray-500">
+                        Upload PDF, JPG, or PNG (max 5 MB)
+                      </div>
+                    </div>
+                  );
+                }
+                return (
+                  <div key={field.id}>
+                    <label className={labelClass}>{field.label} {field.required && <span className="text-red-500">*</span>}</label>
+                    <input
+                      type={field.type === 'phone' ? 'tel' : field.type === 'email' ? 'email' : field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'}
+                      value={previewAnswers[field.id] || ''}
+                      onChange={(e) => setPreviewAnswers((p) => ({ ...p, [field.id]: e.target.value }))}
+                      placeholder={field.placeholder || ''}
+                      className={inputClass}
+                    />
+                  </div>
+                );
+              })}
+
+              {termsText.trim() && (
+                <div className="bg-[#F9F8F5] border border-gray-200 rounded-xl p-4">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-600 mb-1">
+                    Terms, Declaration &amp; Consent
+                  </div>
+                  <p className="text-xs text-gray-600 leading-relaxed whitespace-pre-line">{termsText}</p>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setMode('edit')}
+                className="w-full bg-[#D4A832] text-[#141414] font-semibold py-3 rounded-xl text-sm shadow-sm"
+              >
+                Continue to Review &amp; Sign → (Preview Only)
+              </button>
+            </div>
+          </div>
+        </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-[220px_1fr_290px] gap-4 items-start">
+        /* Edit Studio (3-Column Responsive) */
+        <div className="grid grid-cols-1 lg:grid-cols-[205px_minmax(0,1fr)_268px] xl:grid-cols-[232px_minmax(0,1fr)_300px] gap-5 items-start">
           {/* LEFT: Field Palette */}
-          <aside className="bg-white rounded-xl border border-gray-200 p-3 shadow-sm lg:sticky lg:top-4">
-            <h3 className="text-[11px] font-bold uppercase tracking-wider text-gray-500 px-1 mb-2">
+          <aside className="bg-white rounded-xl border border-gray-200 p-3.5 shadow-sm lg:sticky lg:top-4">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 px-1 mb-2.5">
               Add Field
             </h3>
             <div className="grid grid-cols-2 lg:grid-cols-1 gap-1.5">
@@ -368,10 +707,15 @@ export default function FormBuilderPage() {
                   key={item.type}
                   type="button"
                   onClick={() => addField(item.type)}
-                  className="text-left px-2.5 py-2 rounded-lg border border-gray-100 hover:border-[#D4A832] hover:bg-[#FEF8E2]/40 transition-colors"
+                  className="group flex items-start gap-2.5 text-left px-2.5 py-2 rounded-lg border border-transparent hover:border-[#D4A832]/50 hover:bg-[#FEF8E2]/50 transition-colors"
                 >
-                  <div className="text-xs font-semibold text-gray-800">+ {item.label}</div>
-                  <div className="text-[10px] text-gray-400 truncate">{item.hint}</div>
+                  <span className="mt-0.5 w-6 h-6 rounded-md bg-gray-100 group-hover:bg-[#D4A832]/20 text-gray-600 group-hover:text-[#8A6D1B] flex items-center justify-center flex-shrink-0 transition-colors">
+                    <FieldTypeIcon type={item.type} className="w-3.5 h-3.5" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[13px] font-medium text-gray-800 leading-tight">{item.label}</span>
+                    <span className="block text-[11px] text-gray-400 truncate mt-0.5">{item.hint}</span>
+                  </span>
                 </button>
               ))}
             </div>
@@ -380,10 +724,11 @@ export default function FormBuilderPage() {
           {/* CENTER: Form Canvas */}
           <section className="space-y-4 min-w-0">
             {/* Header & Settings Card */}
-            <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm space-y-3">
-              <div className="h-1 bg-gradient-to-r from-[#141414] via-[#D4A832] to-[#141414] rounded-full mb-1" />
+            <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm space-y-4">
+              <div className="h-1 bg-gradient-to-r from-[#141414] via-[#D4A832] to-[#141414] rounded-full" />
+
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                <label className={labelClass}>
                   Form Title <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -391,26 +736,27 @@ export default function FormBuilderPage() {
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g. Client Onboarding & FICA Form"
-                  className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#D4A832]/50"
+                  className={`${inputClass} font-medium`}
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Custom URL Slug</label>
-                  <div className="flex items-center rounded-lg border border-gray-200 overflow-hidden">
-                    <span className="bg-gray-50 text-gray-500 text-[11px] px-2.5 py-2 border-r border-gray-200">/f/</span>
+                  <label className={labelClass}>Custom URL Slug</label>
+                  <div className="flex items-center rounded-lg border border-gray-200 overflow-hidden focus-within:ring-2 focus-within:ring-[#D4A832]/40 focus-within:border-[#D4A832]">
+                    <span className="bg-gray-50 text-gray-500 text-xs px-3 py-2.5 border-r border-gray-200">/f/</span>
                     <input
                       type="text"
                       value={slug}
                       onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))}
                       placeholder="auto-generated"
-                      className="flex-1 min-w-0 px-2.5 py-2 text-xs text-gray-800 focus:outline-none"
+                      className="flex-1 min-w-0 px-3 py-2.5 text-sm text-gray-800 placeholder-gray-400 focus:outline-none"
                     />
                   </div>
                 </div>
-                <div className="flex items-end gap-4 pb-1.5">
-                  <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer">
+
+                <div className="flex items-center gap-5 pb-2.5">
+                  <label className="inline-flex items-center gap-2 text-[13px] font-medium text-gray-700 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={enabled}
@@ -419,7 +765,7 @@ export default function FormBuilderPage() {
                     />
                     Publish Live
                   </label>
-                  <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer">
+                  <label className="inline-flex items-center gap-2 text-[13px] font-medium text-gray-700 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={requireOtp}
@@ -432,7 +778,7 @@ export default function FormBuilderPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                <label className={labelClass}>
                   Intro Message <span className="text-gray-400 font-normal">(optional)</span>
                 </label>
                 <textarea
@@ -440,20 +786,24 @@ export default function FormBuilderPage() {
                   value={intro}
                   onChange={(e) => setIntro(e.target.value)}
                   placeholder="Shown at the top of the public form and PDF..."
-                  className="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#D4A832]/50 resize-none"
+                  className={`${inputClass} resize-none`}
                 />
               </div>
 
-              <div className="text-[11px] text-gray-500 bg-[#F9F8F5] border border-gray-200/80 rounded-lg px-3 py-2">
-                <strong>Always included automatically:</strong> Full Name, Email Address, Mobile Number, plus a legally binding{' '}
-                <strong>Signature &amp; Date Signed</strong> block on the generated PDF.
+              <div className="flex items-start gap-2.5 text-xs text-gray-600 bg-[#F9F8F5] border border-gray-200/80 rounded-lg px-3.5 py-2.5 leading-relaxed">
+                <svg className="w-4 h-4 text-[#B58C1E] flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <span>
+                  <span className="font-semibold text-gray-800">Always included automatically:</span> Full Name, Email Address, Mobile Number, plus a legally binding <span className="font-semibold text-gray-800">Signature &amp; Date Signed</span> block on the generated PDF.
+                </span>
               </div>
             </div>
 
-            {/* Draggable Field List */}
-            <div className="space-y-2">
+            {/* Draggable Field Cards with Live Mini Previews */}
+            <div className="space-y-3">
               {fields.length === 0 ? (
-                <div className="bg-white rounded-xl border border-dashed border-gray-300 p-8 text-center text-sm text-gray-400">
+                <div className="bg-white rounded-xl border border-dashed border-gray-300 p-10 text-center text-sm text-gray-400">
                   Click any field type on the left to start building your form.
                 </div>
               ) : (
@@ -467,79 +817,109 @@ export default function FormBuilderPage() {
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={(e) => handleDrop(e, index)}
                       onClick={() => setSelectedId(field.id)}
-                      className={`bg-white rounded-xl border p-3.5 cursor-pointer transition-all flex items-center justify-between gap-3 ${
+                      className={`bg-white rounded-xl border p-4 cursor-pointer transition-all ${
                         isSelected
-                          ? 'border-[#D4A832] ring-2 ring-[#D4A832]/20 shadow-sm'
+                          ? 'border-[#D4A832] ring-2 ring-[#D4A832]/15 shadow-sm'
                           : 'border-gray-200 hover:border-gray-300'
                       }`}
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                          <span className="text-gray-300 cursor-grab select-none text-xs">⋮⋮</span>
-                          <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">
-                            {field.type}
-                          </span>
-                          {field.required && (
-                            <span className="text-[10px] font-bold text-red-500">Required</span>
-                          )}
-                          {field.condition?.field_id && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#FEF8E2] text-[#8A6D1B]">
-                              Conditional
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap mb-1.5">
+                            <span
+                              className="text-gray-300 hover:text-gray-500 cursor-grab active:cursor-grabbing"
+                              title="Drag to reorder"
+                            >
+                              <svg className="w-3.5 h-3.5" viewBox="0 0 16 16" fill="currentColor">
+                                <circle cx="5" cy="4" r="1.3" />
+                                <circle cx="11" cy="4" r="1.3" />
+                                <circle cx="5" cy="8" r="1.3" />
+                                <circle cx="11" cy="8" r="1.3" />
+                                <circle cx="5" cy="12" r="1.3" />
+                                <circle cx="11" cy="12" r="1.3" />
+                              </svg>
                             </span>
-                          )}
-                        </div>
-                        <div
-                          className={`truncate ${
-                            field.type === 'section'
-                              ? 'text-sm font-bold text-[#141414]'
-                              : 'text-sm font-medium text-gray-800'
-                          }`}
-                        >
-                          {field.label}
-                        </div>
-                        {field.options && field.options.length > 0 && (
-                          <div className="text-[10px] text-gray-400 truncate mt-0.5">
-                            Options: {field.options.join(', ')}
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md bg-gray-100 text-gray-600">
+                              <FieldTypeIcon type={field.type} className="w-3 h-3" />
+                              {FIELD_TYPE_LABELS[field.type]}
+                            </span>
+                            {field.required && (
+                              <span className="text-[11px] font-medium text-red-600 bg-red-50 px-2 py-0.5 rounded-md">
+                                Required
+                              </span>
+                            )}
+                            {field.condition?.field_id && (
+                              <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[#FEF8E2] text-[#8A6D1B]">
+                                Conditional
+                              </span>
+                            )}
                           </div>
-                        )}
+
+                          <div
+                            className={`truncate ${
+                              field.type === 'section'
+                                ? 'text-[15px] font-semibold text-gray-900'
+                                : 'text-sm font-medium text-gray-900'
+                            }`}
+                          >
+                            {field.label}
+                          </div>
+                        </div>
+
+                        <div
+                          className="flex items-center gap-0.5 flex-shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => moveField(index, -1)}
+                            disabled={index === 0}
+                            className="p-1.5 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
+                            title="Move up"
+                            aria-label="Move field up"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveField(index, 1)}
+                            disabled={index === fields.length - 1}
+                            className="p-1.5 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
+                            title="Move down"
+                            aria-label="Move field down"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => duplicateField(field)}
+                            className="p-1.5 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+                            title="Duplicate field"
+                            aria-label="Duplicate field"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeField(field.id)}
+                            className="p-1.5 rounded-md text-red-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                            title="Remove field"
+                            aria-label="Remove field"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3m-9 0h10" />
+                            </svg>
+                          </button>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-1 flex-shrink-0" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          onClick={() => moveField(index, -1)}
-                          disabled={index === 0}
-                          className="p-1 text-gray-400 hover:text-gray-800 disabled:opacity-30 text-xs"
-                          title="Move up"
-                        >
-                          ↑
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => moveField(index, 1)}
-                          disabled={index === fields.length - 1}
-                          className="p-1 text-gray-400 hover:text-gray-800 disabled:opacity-30 text-xs"
-                          title="Move down"
-                        >
-                          ↓
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => duplicateField(field)}
-                          className="p-1 text-gray-400 hover:text-gray-800 text-xs"
-                          title="Duplicate"
-                        >
-                          ⧉
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeField(field.id)}
-                          className="p-1 text-red-400 hover:text-red-600 text-xs"
-                          title="Remove"
-                        >
-                          ✕
-                        </button>
-                      </div>
+                      <FieldMiniPreview field={field} />
                     </div>
                   );
                 })
@@ -548,11 +928,11 @@ export default function FormBuilderPage() {
 
             {/* Agreement / Indemnity / POPIA Clause */}
             <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
-              <label className="block text-xs font-bold text-gray-800 mb-1">
+              <label className={labelClass}>
                 Agreement / Indemnity / POPIA Consent Clause{' '}
                 <span className="text-gray-400 font-normal">(optional)</span>
               </label>
-              <p className="text-[11px] text-gray-500 mb-2">
+              <p className="text-xs text-gray-500 mb-2.5">
                 Printed directly above the Signature &amp; Date block on every auto-generated PDF.
               </p>
               <textarea
@@ -560,45 +940,45 @@ export default function FormBuilderPage() {
                 value={termsText}
                 onChange={(e) => setTermsText(e.target.value)}
                 placeholder="e.g. I confirm that all information provided above is true and consent to processing under POPIA..."
-                className="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#D4A832]/50 resize-y"
+                className={`${inputClass} resize-y`}
               />
             </div>
           </section>
 
           {/* RIGHT: Field Inspector */}
           <aside className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm lg:sticky lg:top-4">
-            <h3 className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-3">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-3">
               Field Settings
             </h3>
 
             {!selectedField ? (
               <p className="text-xs text-gray-400">Select a field in the center canvas to edit its properties.</p>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-4">
                 <div>
-                  <label className="block text-[11px] font-semibold text-gray-700 mb-1">Label</label>
+                  <label className="block text-xs font-medium text-gray-700 mb-1.5">Label</label>
                   <input
                     type="text"
                     value={selectedField.label}
                     onChange={(e) => updateField(selectedField.id, { label: e.target.value })}
-                    className="w-full rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4A832]/50"
+                    className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#D4A832]/40 focus:border-[#D4A832]"
                   />
                 </div>
 
                 {selectedField.type !== 'section' && selectedField.type !== 'checkbox' && selectedField.type !== 'file' && (
                   <div>
-                    <label className="block text-[11px] font-semibold text-gray-700 mb-1">Placeholder</label>
+                    <label className="block text-xs font-medium text-gray-700 mb-1.5">Placeholder</label>
                     <input
                       type="text"
                       value={selectedField.placeholder || ''}
                       onChange={(e) => updateField(selectedField.id, { placeholder: e.target.value })}
-                      className="w-full rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4A832]/50"
+                      className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#D4A832]/40 focus:border-[#D4A832]"
                     />
                   </div>
                 )}
 
                 {selectedField.type !== 'section' && (
-                  <label className="flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer pt-1">
+                  <label className="flex items-center gap-2 text-[13px] font-medium text-gray-700 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={selectedField.required}
@@ -611,7 +991,7 @@ export default function FormBuilderPage() {
 
                 {(selectedField.type === 'dropdown' || selectedField.type === 'radio') && (
                   <div>
-                    <label className="block text-[11px] font-semibold text-gray-700 mb-1">
+                    <label className="block text-xs font-medium text-gray-700 mb-1.5">
                       Options (one per line)
                     </label>
                     <textarea
@@ -622,18 +1002,18 @@ export default function FormBuilderPage() {
                           options: e.target.value.split('\n'),
                         })
                       }
-                      className="w-full rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[#D4A832]/50"
+                      className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#D4A832]/40 focus:border-[#D4A832]"
                     />
                   </div>
                 )}
 
                 {/* Conditional Logic */}
                 {selectedField.type !== 'section' && (
-                  <div className="border-t border-gray-100 pt-3 space-y-2">
-                    <div className="text-[11px] font-bold text-gray-700">Conditional Logic</div>
+                  <div className="border-t border-gray-100 pt-3.5 space-y-2.5">
+                    <div className="text-xs font-semibold text-gray-700">Conditional Logic</div>
                     {earlierConditionSources.length === 0 ? (
-                      <p className="text-[10px] text-gray-400">
-                        Add another question above this one to make it appear conditionally.
+                      <p className="text-xs text-gray-400 leading-relaxed">
+                        Add another question above this one to show it conditionally.
                       </p>
                     ) : (
                       <>
@@ -653,7 +1033,7 @@ export default function FormBuilderPage() {
                               });
                             }
                           }}
-                          className="w-full rounded-lg border border-gray-200 px-2 py-1.5 text-xs bg-white"
+                          className="w-full rounded-lg border border-gray-200 px-2.5 py-2 text-xs text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-[#D4A832]/40"
                         >
                           <option value="">Always show this field</option>
                           {earlierConditionSources.map((src) => (
@@ -675,7 +1055,7 @@ export default function FormBuilderPage() {
                                   },
                                 })
                               }
-                              className="w-full rounded-lg border border-gray-200 px-2 py-1.5 text-xs bg-white"
+                              className="w-full rounded-lg border border-gray-200 px-2.5 py-2 text-xs text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-[#D4A832]/40"
                             >
                               <option value="equals">equals</option>
                               <option value="not_equals">does not equal</option>
@@ -693,7 +1073,7 @@ export default function FormBuilderPage() {
                                 })
                               }
                               placeholder="Match value (e.g. Yes)"
-                              className="w-full rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs"
+                              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#D4A832]/40"
                             />
                           </div>
                         )}
@@ -713,7 +1093,7 @@ export default function FormBuilderPage() {
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="bg-[#141414] px-6 py-4 flex items-center justify-between">
               <div>
-                <h2 className="text-base font-bold text-white">
+                <h2 className="text-base font-semibold text-white">
                   {savedForm.public_form_enabled ? 'Your Form Is Live!' : 'Form Saved as Draft'}
                 </h2>
                 <p className="text-xs text-gray-400">
@@ -723,6 +1103,7 @@ export default function FormBuilderPage() {
               <button
                 onClick={() => setSavedForm(null)}
                 className="text-gray-400 hover:text-white text-xl leading-none px-2"
+                aria-label="Close"
               >
                 ×
               </button>
@@ -730,72 +1111,70 @@ export default function FormBuilderPage() {
 
             <div className="p-6 space-y-4">
               {savedForm.public_form_enabled && savedForm.public_slug && (
-                <>
-                  <div className="flex flex-col sm:flex-row gap-4 items-center">
-                    {qrDataUrl && (
-                      <div className="flex flex-col items-center gap-2 flex-shrink-0">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={qrDataUrl}
-                          alt="Form QR Code"
-                          className="w-32 h-32 rounded-xl border border-gray-200 p-1"
-                        />
-                        <button
-                          onClick={downloadQr}
-                          className="text-[11px] font-semibold bg-gray-100 hover:bg-gray-200 px-2.5 py-1 rounded-lg"
-                        >
-                          Download QR PNG
-                        </button>
-                      </div>
-                    )}
-                    <div className="space-y-2.5 flex-1 min-w-0 w-full">
-                      <input
-                        type="text"
-                        readOnly
-                        value={`${publicFormBaseUrl}/f/${savedForm.public_slug}`}
-                        className="w-full text-xs bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-gray-700"
+                <div className="flex flex-col sm:flex-row gap-4 items-center">
+                  {qrDataUrl && (
+                    <div className="flex flex-col items-center gap-2 flex-shrink-0">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={qrDataUrl}
+                        alt="Form QR Code"
+                        className="w-32 h-32 rounded-xl border border-gray-200 p-1"
                       />
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          onClick={() => copyText(`${publicFormBaseUrl}/f/${savedForm.public_slug}`, 'Link')}
-                          className="px-3 py-1.5 rounded-lg bg-[#141414] text-white text-xs font-semibold"
-                        >
-                          Copy Link
-                        </button>
-                        <a
-                          href={`https://wa.me/?text=${encodeURIComponent(
-                            `Please complete and sign "${savedForm.public_form_title || savedForm.name}": ${publicFormBaseUrl}/f/${savedForm.public_slug}`
-                          )}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-3 py-1.5 rounded-lg bg-[#25D366] text-white text-xs font-semibold"
-                        >
-                          WhatsApp
-                        </a>
-                        <a
-                          href={`/f/${encodeURIComponent(savedForm.public_slug)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700"
-                        >
-                          Open Form ↗
-                        </a>
-                      </div>
+                      <button
+                        onClick={downloadQr}
+                        className="text-xs font-medium bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg"
+                      >
+                        Download QR PNG
+                      </button>
+                    </div>
+                  )}
+                  <div className="space-y-2.5 flex-1 min-w-0 w-full">
+                    <input
+                      type="text"
+                      readOnly
+                      value={`${publicFormBaseUrl}/f/${savedForm.public_slug}`}
+                      className="w-full text-xs bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-gray-700"
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        onClick={() => copyText(`${publicFormBaseUrl}/f/${savedForm.public_slug}`, 'Link')}
+                        className="px-3 py-1.5 rounded-lg bg-[#141414] text-white text-xs font-medium"
+                      >
+                        Copy Link
+                      </button>
+                      <a
+                        href={`https://wa.me/?text=${encodeURIComponent(
+                          `Please complete and sign "${savedForm.public_form_title || savedForm.name}": ${publicFormBaseUrl}/f/${savedForm.public_slug}`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 rounded-lg bg-[#25D366] text-white text-xs font-medium"
+                      >
+                        WhatsApp
+                      </a>
+                      <a
+                        href={`/f/${encodeURIComponent(savedForm.public_slug)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-medium text-gray-700"
+                      >
+                        Open Form ↗
+                      </a>
                     </div>
                   </div>
-                </>
+                </div>
               )}
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
                 <button
                   onClick={() => setSavedForm(null)}
-                  className="px-4 py-2 rounded-lg border border-gray-200 text-xs font-semibold text-gray-700"
+                  className="px-4 py-2 rounded-lg border border-gray-200 text-xs font-medium text-gray-700"
                 >
                   Keep Editing
                 </button>
                 <Link
                   href="/forms"
-                  className="px-4 py-2 rounded-lg bg-[#D4A832] text-[#141414] text-xs font-bold"
+                  className="px-4 py-2 rounded-lg bg-[#D4A832] text-[#141414] text-xs font-semibold"
                 >
                   Go to My Forms →
                 </Link>

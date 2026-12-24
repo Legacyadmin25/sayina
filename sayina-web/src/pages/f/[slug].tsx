@@ -195,7 +195,8 @@ export default function PublicFormPage() {
   const canonicalUrl = slug ? `${SITE_URL}/f/${encodeURIComponent(slug)}` : SITE_URL;
 
   const inputBaseClass =
-    'w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#D4A832] focus:border-[#D4A832] bg-white';
+    'w-full rounded-lg border border-gray-300 px-3.5 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#D4A832]/40 focus:border-[#D4A832] bg-white transition-shadow';
+  const fieldLabelClass = 'block text-[13px] font-medium text-gray-700 mb-1.5';
 
   return (
     <>
@@ -285,7 +286,7 @@ export default function PublicFormPage() {
                     )}
                   </div>
 
-                  <h1 className="text-2xl font-bold text-[#141414] leading-snug">{form.title}</h1>
+                  <h1 className="text-2xl font-semibold tracking-tight text-[#141414] leading-snug">{form.title}</h1>
                   {(form.intro || form.description) && (
                     <p className="text-sm text-gray-600 mt-2 leading-relaxed whitespace-pre-line">
                       {form.intro || form.description}
@@ -312,7 +313,7 @@ export default function PublicFormPage() {
                         </div>
                       )}
                       <div>
-                        <label htmlFor="public-form-name" className="block text-sm font-medium text-gray-800 mb-1">
+                        <label htmlFor="public-form-name" className={fieldLabelClass}>
                           Full Name <span className="text-red-500">*</span>
                         </label>
                         <input
@@ -329,7 +330,7 @@ export default function PublicFormPage() {
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                          <label htmlFor="public-form-email" className="block text-sm font-medium text-gray-800 mb-1">
+                          <label htmlFor="public-form-email" className={fieldLabelClass}>
                             Email Address <span className="text-red-500">*</span>
                           </label>
                           <input
@@ -345,7 +346,7 @@ export default function PublicFormPage() {
                         </div>
 
                         <div>
-                          <label htmlFor="public-form-phone" className="block text-sm font-medium text-gray-800 mb-1">
+                          <label htmlFor="public-form-phone" className={fieldLabelClass}>
                             Mobile Number{' '}
                             {form.require_otp ? (
                               <span className="text-red-500">*</span>
@@ -409,7 +410,7 @@ export default function PublicFormPage() {
                           if (field.type === 'radio') {
                             return (
                               <div key={field.id} className="space-y-1.5">
-                                <div className="text-sm font-medium text-gray-800">
+                                <div className={fieldLabelClass}>
                                   {field.label} {field.required && <span className="text-red-500">*</span>}
                                 </div>
                                 <div className="flex flex-wrap gap-2">
@@ -438,7 +439,7 @@ export default function PublicFormPage() {
                           if (field.type === 'dropdown') {
                             return (
                               <div key={field.id}>
-                                <label className="block text-sm font-medium text-gray-800 mb-1">
+                                <label className={fieldLabelClass}>
                                   {field.label} {field.required && <span className="text-red-500">*</span>}
                                 </label>
                                 <select
@@ -461,7 +462,7 @@ export default function PublicFormPage() {
                           if (field.type === 'textarea') {
                             return (
                               <div key={field.id}>
-                                <label className="block text-sm font-medium text-gray-800 mb-1">
+                                <label className={fieldLabelClass}>
                                   {field.label} {field.required && <span className="text-red-500">*</span>}
                                 </label>
                                 <textarea
@@ -480,7 +481,7 @@ export default function PublicFormPage() {
                             const uploaded = attachments[field.id];
                             return (
                               <div key={field.id}>
-                                <label className="block text-sm font-medium text-gray-800 mb-1">
+                                <label className={fieldLabelClass}>
                                   {field.label} {field.required && <span className="text-red-500">*</span>}
                                 </label>
                                 <input
@@ -511,7 +512,7 @@ export default function PublicFormPage() {
 
                           return (
                             <div key={field.id}>
-                              <label className="block text-sm font-medium text-gray-800 mb-1">
+                              <label className={fieldLabelClass}>
                                 {field.label} {field.required && <span className="text-red-500">*</span>}
                               </label>
                               <input

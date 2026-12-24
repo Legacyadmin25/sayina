@@ -15,15 +15,15 @@ export default function Document() {
         <link rel="apple-touch-icon" href="/sayina-logo.png?v=2" />
         <link rel="icon" type="image/png" href="/sayina-logo.png?v=2" />
 
-        {/* Handwriting & calligraphic signature fonts */}
+        {/* UI sans font (Inter) + handwriting & calligraphic signature fonts */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Allura&family=Caveat:wght@600&family=Dancing+Script:wght@600&family=Great+Vibes&family=Pacifico&family=Sacramento&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Allura&family=Caveat:wght@600&family=Dancing+Script:wght@600&family=Great+Vibes&family=Pacifico&family=Sacramento&display=swap"
           rel="stylesheet"
         />
       </Head>
-      <body className="bg-gray-50 text-secondary-900">
+      <body className="font-sans antialiased bg-gray-50 text-secondary-900">
         <Main />
         <NextScript />
       </body>

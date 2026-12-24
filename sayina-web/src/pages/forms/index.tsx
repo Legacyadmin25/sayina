@@ -234,22 +234,22 @@ export default function FormsDashboardPage() {
       {/* Quick-Start South African Blueprints */}
       <div className="mb-8">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
             Quick-Start South African Form Blueprints
           </h2>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           {STARTER_BLUEPRINTS.map((bp) => (
             <Link
               key={bp.preset}
               href={`/forms/builder?preset=${bp.preset}`}
               className="group bg-white border border-gray-200 hover:border-[#D4A832] rounded-xl p-4 transition-all hover:shadow-sm flex flex-col gap-1.5"
             >
-              <div className="text-sm font-bold text-gray-900 group-hover:text-[#8A6D1B] transition-colors">
+              <div className="text-sm font-semibold text-gray-900 group-hover:text-[#8A6D1B] transition-colors">
                 {bp.title}
               </div>
               <p className="text-xs text-gray-500 leading-relaxed">{bp.desc}</p>
-              <span className="text-[11px] font-semibold text-[#8A6D1B] mt-auto pt-1">
+              <span className="text-xs font-medium text-[#8A6D1B] mt-auto pt-1">
                 Use Blueprint →
               </span>
             </Link>
@@ -313,18 +313,18 @@ export default function FormsDashboardPage() {
                         </span>
                       )}
                     </div>
-                    <h3 className="font-bold text-gray-900 text-sm truncate">{form.public_form_title || form.name}</h3>
+                    <h3 className="font-semibold text-gray-900 text-sm truncate">{form.public_form_title || form.name}</h3>
                     {form.public_slug && (
-                      <p className="text-[11px] text-gray-400 truncate mt-0.5">
+                      <p className="text-xs text-gray-400 truncate mt-0.5">
                         /f/{form.public_slug}
                       </p>
                     )}
                   </div>
                   <div className="text-right flex-shrink-0">
-                    <div className="text-xl font-extrabold text-[#141414] leading-none">
+                    <div className="text-xl font-semibold tabular-nums text-[#141414] leading-none">
                       {form.submission_count ?? 0}
                     </div>
-                    <div className="text-[10px] text-gray-400 mt-0.5">submissions</div>
+                    <div className="text-[11px] text-gray-400 mt-0.5">submissions</div>
                   </div>
                 </div>
 
@@ -625,9 +625,12 @@ export default function FormsDashboardPage() {
                                       att.file_name
                                     ).catch((e) => toast.error(e.message || 'Download failed'))
                                   }
-                                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#8A6D1B] bg-[#FEF8E2] hover:bg-[#faeeb9] px-2 py-0.5 rounded mr-1"
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#8A6D1B] bg-[#FEF8E2] hover:bg-[#faeeb9] px-2 py-0.5 rounded mr-1"
                                 >
-                                  📎 {att.file_name}
+                                  <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                                  </svg>
+                                  {att.file_name}
                                 </button>
                               ))}
                             </td>
