@@ -304,8 +304,58 @@ export interface Template {
   public_form_intro?: string | null;
   require_otp?: boolean;
   submission_count?: number;
+  form_mode?: 'pdf' | 'builder';
+  form_schema?: BuilderField[] | null;
+  include_terms_text?: string | null;
   created_at: string;
   created_by: { id: string; name: string; email: string } | null;
+}
+
+export type BuilderFieldType =
+  | 'section'
+  | 'text'
+  | 'textarea'
+  | 'email'
+  | 'phone'
+  | 'number'
+  | 'date'
+  | 'dropdown'
+  | 'radio'
+  | 'checkbox'
+  | 'file';
+
+export interface BuilderFieldCondition {
+  field_id: string;
+  operator: 'equals' | 'not_equals' | 'contains';
+  value: string;
+}
+
+export interface BuilderField {
+  id: string;
+  type: BuilderFieldType;
+  label: string;
+  placeholder?: string;
+  required: boolean;
+  options?: string[];
+  condition?: BuilderFieldCondition | null;
+}
+
+export interface BuilderFormPayload {
+  name: string;
+  description?: string;
+  slug?: string;
+  title?: string;
+  intro?: string;
+  include_terms_text?: string;
+  require_otp?: boolean;
+  enabled?: boolean;
+  fields: BuilderField[];
+}
+
+export interface SubmissionAttachment {
+  id: string;
+  label: string;
+  file_name: string;
 }
 
 export interface PublicFormInfo {
@@ -318,6 +368,9 @@ export interface PublicFormInfo {
   require_otp: boolean;
   field_count: number;
   file_name: string;
+  form_mode?: 'pdf' | 'builder';
+  form_schema?: BuilderField[];
+  include_terms_text?: string | null;
 }
 
 export interface PublicFormSettingsPayload {
@@ -344,6 +397,7 @@ export interface FormSubmission {
     page: number;
     value: string;
   }>;
+  attachments?: SubmissionAttachment[];
 }
 
 export interface TemplateDetail extends Template {
@@ -482,7 +536,13 @@ export async function getPublicForm(slug: string): Promise<PublicFormInfo> {
 
 export async function startPublicForm(
   slug: string,
-  payload: { name: string; email: string; phone?: string }
+  payload: {
+    name: string;
+    email: string;
+    phone?: string;
+    answers?: Record<string, string>;
+    attachments?: Record<string, { filename: string; mime_type: string; data_base64: string }>;
+  }
 ): Promise<{ envelope_id: string; signing_token: string; signing_url: string }> {
   const res = await fetch(`${API_BASE_URL}/forms/public/${encodeURIComponent(slug)}/start`, {
     method: 'POST',
@@ -494,6 +554,61 @@ export async function startPublicForm(
     throw new Error(body?.message || 'Could not start signing session.');
   }
   return body.data;
+}
+
+export async function createBuilderForm(payload: BuilderFormPayload): Promise<Template> {
+  const res = await apiRequest<{ data: Template }>('/forms/builder', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.data;
+}
+
+export async function getBuilderForm(templateId: string): Promise<Template> {
+  const res = await apiRequest<{ data: Template }>(`/forms/builder/${templateId}`, {
+    method: 'GET',
+  });
+  return res.data;
+}
+
+export async function updateBuilderForm(
+  templateId: string,
+  payload: Partial<BuilderFormPayload>
+): Promise<Template> {
+  const res = await apiRequest<{ data: Template }>(`/forms/builder/${templateId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.data;
+}
+
+export async function downloadSubmissionAttachment(
+  templateId: string,
+  envelopeId: string,
+  fieldId: string,
+  filename: string
+): Promise<void> {
+  const token = getToken();
+  const res = await fetch(
+    `${API_BASE_URL}/forms/${templateId}/submissions/${envelopeId}/attachments/${fieldId}`,
+    {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }
+  );
+  if (!res.ok) {
+    throw new Error('Could not download attachment.');
+  }
+  const blob = await res.blob();
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(url);
 }
 
 // Check if organization requires watermark (free tier)

@@ -42,6 +42,11 @@ const {
   slugifyPublicForm,
   escapeCsvCell,
 } = require('../server/controllers/publicFormController');
+const {
+  sanitizeFormSchema,
+  evaluateFieldCondition,
+  generateFormSubmissionPdf,
+} = require('../server/services/formPdfGeneratorService');
 
 afterAll(async () => {
   try {
@@ -447,5 +452,64 @@ describe('Public Signable Forms (Phase 1)', () => {
       .send({ name: 'A', email: 'not-an-email' });
     expect(res.status).toBe(400);
     expect(res.body.success).toBe(false);
+  });
+});
+
+describe('Form Builder & Auto-PDF Generator (Phase 2)', () => {
+  test('sanitizeFormSchema normalizes types, strips empty options, and keeps conditional logic', () => {
+    const clean = sanitizeFormSchema([
+      { id: 'type_q', type: 'radio', label: 'Applicant Type', required: true, options: ['Individual', '', 'Company'] },
+      { id: 'reg_q', type: 'unknown_type', label: 'CIPC Reg', required: true, condition: { field_id: 'type_q', operator: 'equals', value: 'Company' } },
+      { id: 'sec_1', type: 'section', label: 'Docs', required: true },
+    ]);
+    expect(clean).toHaveLength(3);
+    expect(clean[0].options).toEqual(['Individual', 'Company']);
+    expect(clean[1].type).toBe('text');
+    expect(clean[1].condition).toEqual({ field_id: 'type_q', operator: 'equals', value: 'Company' });
+    expect(clean[2].required).toBe(false);
+  });
+
+  test('evaluateFieldCondition evaluates equals, not_equals, and contains case-insensitively', () => {
+    expect(evaluateFieldCondition({ condition: { field_id: 'a', operator: 'equals', value: 'Yes' } }, { a: 'yes' })).toBe(true);
+    expect(evaluateFieldCondition({ condition: { field_id: 'a', operator: 'not_equals', value: 'No' } }, { a: 'Yes' })).toBe(true);
+    expect(evaluateFieldCondition({ condition: { field_id: 'a', operator: 'contains', value: 'pty' } }, { a: 'Acme (Pty) Ltd' })).toBe(true);
+    expect(evaluateFieldCondition({ condition: { field_id: 'a', operator: 'equals', value: 'Yes' } }, { a: 'No' })).toBe(false);
+  });
+
+  test('generateFormSubmissionPdf produces valid A4 PDF with in-bounds signature and date coords', async () => {
+    const out = await generateFormSubmissionPdf({
+      formTitle: 'Client Onboarding Form',
+      orgName: 'LegacyBit Technologies',
+      intro: 'Please review and sign electronically.',
+      termsText: 'I consent to processing under POPIA Act 4 of 2013.',
+      respondent: { name: 'Thabo Mokoena', email: 'thabo@company.co.za', phone: '+27821234567' },
+      answers: [
+        { type: 'section', label: 'Business Info' },
+        { type: 'text', label: 'Company Name', value: 'Mokoena Logistics (Pty) Ltd' },
+        { type: 'checkbox', label: 'POPIA Consent', value: 'Yes' },
+        { type: 'file', label: 'ID Copy', file_name: 'thabo-id.pdf' },
+      ],
+    });
+
+    expect(Buffer.isBuffer(out.pdfBuffer)).toBe(true);
+    expect(out.pdfBuffer.length).toBeGreaterThan(1000);
+    expect(out.sha256Hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(out.pageCount).toBeGreaterThanOrEqual(1);
+
+    const parsed = await PDFDocument.load(out.pdfBuffer);
+    expect(parsed.getPageCount()).toBe(out.pageCount);
+    const lastSize = parsed.getPages()[parsed.getPageCount() - 1].getSize();
+    expect(out.signatureField.x).toBeGreaterThan(0);
+    expect(out.signatureField.y).toBeGreaterThan(0);
+    expect(out.signatureField.x + out.signatureField.width).toBeLessThanOrEqual(lastSize.width);
+    expect(out.signatureField.y + out.signatureField.height).toBeLessThanOrEqual(lastSize.height);
+    expect(out.dateField.x + out.dateField.width).toBeLessThanOrEqual(lastSize.width);
+  });
+
+  test('POST /api/v1/forms/builder requires authentication (401)', async () => {
+    const res = await request(app)
+      .post('/api/v1/forms/builder')
+      .send({ name: 'Test Form', fields: [] });
+    expect(res.status).toBe(401);
   });
 });

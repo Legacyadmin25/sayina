@@ -25,9 +25,19 @@ const publicFormStartLimiter = rateLimit({
 router.get('/public/:slug', publicFormReadLimiter, publicFormController.getPublicFormBySlug);
 router.post('/public/:slug/start', publicFormStartLimiter, publicFormController.startPublicFormSubmission);
 
+// Phase 2 Form Builder routes (MUST be declared before /:templateId routes)
+router.post('/builder', protect, verifiedEmail, publicFormController.createBuilderForm);
+router.get('/builder/:templateId', protect, publicFormController.getBuilderFormById);
+router.put('/builder/:templateId', protect, verifiedEmail, publicFormController.updateBuilderForm);
+
 // Authenticated template owner routes
 router.put('/:templateId/settings', protect, verifiedEmail, publicFormController.updatePublicFormSettings);
 router.get('/:templateId/submissions', protect, publicFormController.getFormSubmissions);
 router.get('/:templateId/submissions/export', protect, publicFormController.exportFormSubmissionsCsv);
+router.get(
+  '/:templateId/submissions/:envelopeId/attachments/:fieldId',
+  protect,
+  publicFormController.downloadSubmissionAttachment
+);
 
 module.exports = router;

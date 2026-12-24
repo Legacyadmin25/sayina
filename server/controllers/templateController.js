@@ -185,6 +185,9 @@ const getTemplates = async (req, res, next) => {
         'public_form_intro',
         'require_otp',
         'submission_count',
+        'form_mode',
+        'form_schema',
+        'include_terms_text',
         'created_at',
         'created_by',
         'org_id'

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState, useEffect, ReactNode } from 'react';
 import { useRouter } from 'next/router';
 
-export type ActivePage = 'dashboard' | 'envelopes' | 'bulk' | 'templates' | 'contacts' | 'reports' | 'account' | 'billing' | 'promo-codes';
+export type ActivePage = 'dashboard' | 'envelopes' | 'bulk' | 'forms' | 'templates' | 'contacts' | 'reports' | 'account' | 'billing' | 'promo-codes';
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -127,6 +127,16 @@ export function DashboardLayout({ children, title = 'Dashboard', activePage }: D
         <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
           <path d="M4 4a2 2 0 00-2 2v1h16V6a2 2 0 00-2-2H4z" />
           <path fillRule="evenodd" d="M18 9H2v5a2 2 0 002 2h12a2 2 0 002-2V9zM4 13a1 1 0 011-1h1a1 1 0 110 2H5a1 1 0 01-1-1zm5-1a1 1 0 100 2h1a1 1 0 100-2H9z" clipRule="evenodd" />
+        </svg>
+      ),
+    },
+    {
+      key: 'forms',
+      href: '/forms',
+      label: 'Forms',
+      icon: (
+        <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+          <path fillRule="evenodd" d="M4 4a2 2 0 012-2h8a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm3 3a1 1 0 000 2h6a1 1 0 100-2H7zm0 4a1 1 0 000 2h6a1 1 0 100-2H7zm0 4a1 1 0 000 2h3a1 1 0 100-2H7z" clipRule="evenodd" />
         </svg>
       ),
     },

@@ -251,15 +251,23 @@ export default function TemplatesPage() {
         <p className="text-gray-500 text-sm">
           Reusable document templates — send manually or publish as a public QR / website signable form.
         </p>
-        <button
-          onClick={() => setShowUpload(true)}
-          className="bg-[#D4A832] hover:bg-[#c49a28] text-black font-semibold px-4 py-2 rounded-lg text-sm transition-colors flex items-center gap-2"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-            <path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" />
-          </svg>
-          New Template
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <Link
+            href="/forms/builder"
+            className="border border-gray-200 bg-white hover:bg-gray-50 text-gray-800 font-semibold px-4 py-2 rounded-lg text-sm transition-colors"
+          >
+            + Build Form from Scratch
+          </Link>
+          <button
+            onClick={() => setShowUpload(true)}
+            className="bg-[#D4A832] hover:bg-[#c49a28] text-black font-semibold px-4 py-2 rounded-lg text-sm transition-colors flex items-center gap-2"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" />
+            </svg>
+            New Template
+          </button>
+        </div>
       </div>
 
       {/* Upload modal */}
@@ -718,12 +726,21 @@ export default function TemplatesPage() {
 
               <div className="flex flex-col gap-2 pt-2 border-t border-gray-100 mt-auto">
                 <div className="flex items-center justify-between gap-2">
-                  <Link
-                    href={`/envelopes/create?templateId=${tpl.id}`}
-                    className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg bg-[#D4A832] hover:bg-[#c49a28] text-[#1a1a1a] text-xs font-bold transition-colors"
-                  >
-                    Use Template →
-                  </Link>
+                  {tpl.form_mode === 'builder' ? (
+                    <Link
+                      href={`/forms/builder?id=${tpl.id}`}
+                      className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg bg-[#141414] hover:bg-black text-[#D4A832] text-xs font-bold transition-colors"
+                    >
+                      Edit Builder →
+                    </Link>
+                  ) : (
+                    <Link
+                      href={`/envelopes/create?templateId=${tpl.id}`}
+                      className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg bg-[#D4A832] hover:bg-[#c49a28] text-[#1a1a1a] text-xs font-bold transition-colors"
+                    >
+                      Use Template →
+                    </Link>
+                  )}
                   {tpl.is_owner && (
                     <button
                       onClick={() => handleDelete(tpl.id, tpl.name)}
