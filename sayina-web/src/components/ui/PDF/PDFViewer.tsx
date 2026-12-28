@@ -409,7 +409,9 @@ export default function PDFViewer({
         <div className="bg-[#FEF8E2] border-b border-[#D4A832]/30 px-3 py-1 text-xs text-[#6B5416] flex items-center justify-between">
           <span>
             <strong>Placing {activeTool.toUpperCase()}</strong>
-            {keepPlacing ? ' (Multi-place ON — click every blank spot directly!)' : ' (click once to place)'}
+            {keepPlacing
+              ? ' — click empty space to add • drag any existing box to move or resize'
+              : ' — click empty space to place • drag any existing box to move or resize'}
           </span>
           <button
             type="button"

@@ -57,7 +57,24 @@ export default function FieldPlacer({
     setEditingFieldId(null);
   }, [currentPage]);
 
-  // Keyboard shortcuts for selected field: Delete/Backspace removes, Ctrl/Cmd+D duplicates
+  // Clamp coordinates within the visible PDF page bounds when known
+  const clampPosition = useCallback(
+    (x: number, y: number, width: number, height: number) => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (!rect || rect.width === 0 || rect.height === 0) {
+        return { x: Math.max(0, x), y: Math.max(0, y) };
+      }
+      const maxX = Math.max(0, rect.width / scale - width);
+      const maxY = Math.max(0, rect.height / scale - height);
+      return {
+        x: Math.min(Math.max(0, x), maxX),
+        y: Math.min(Math.max(0, y), maxY),
+      };
+    },
+    [scale]
+  );
+
+  // Keyboard shortcuts for selected field: Delete removes, Ctrl+D duplicates, Arrows nudge
   useEffect(() => {
     if (!selectedFieldId || editingFieldId) return;
 
@@ -65,50 +82,70 @@ export default function FieldPlacer({
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
 
+      const source = fields.find((f) => f.id === selectedFieldId);
+      if (!source) return;
+
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
         onChange(fields.filter((f) => f.id !== selectedFieldId));
         setSelectedFieldId(null);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
         e.preventDefault();
-        const source = fields.find((f) => f.id === selectedFieldId);
-        if (!source) return;
+        const clamped = clampPosition(
+          source.x,
+          source.y + Math.max(28, source.height + 6),
+          source.width,
+          source.height
+        );
         const duplicate: Field = {
           ...source,
           id: `field-${source.type}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-          y: source.y + Math.max(28, source.height + 6),
+          x: clamped.x,
+          y: clamped.y,
         };
         onChange([...fields, duplicate]);
         setSelectedFieldId(duplicate.id);
+      } else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+        const step = e.shiftKey ? 8 : 1;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        const clamped = clampPosition(source.x + dx, source.y + dy, source.width, source.height);
+        onChange(fields.map((f) => (f.id === source.id ? { ...f, x: clamped.x, y: clamped.y } : f)));
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedFieldId, editingFieldId, fields, onChange]);
+  }, [selectedFieldId, editingFieldId, fields, onChange, clampPosition]);
 
-  // ── Place a new field on click (centered on the line vertically) ────────────
+  // ── Place a new field ONLY when clicking directly on empty PDF canvas ───────
   const handleContainerClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.target === containerRef.current && !isPlacing) {
+    if (e.target !== containerRef.current) return;
+
+    if (!isPlacing) {
       setSelectedFieldId(null);
       setEditingFieldId(null);
       return;
     }
-    if (!isPlacing || !containerRef.current) return;
 
     const rect = containerRef.current.getBoundingClientRect();
     const clickX = (e.clientX - rect.left) / scale;
     const clickY = (e.clientY - rect.top) / scale;
     const defaults = FIELD_DEFAULTS[activeTool];
 
-    const x = Math.max(0, clickX - Math.min(20, defaults.width * 0.15));
-    const y = Math.max(0, clickY - defaults.height / 2);
+    const clamped = clampPosition(
+      clickX - Math.min(20, defaults.width * 0.15),
+      clickY - defaults.height / 2,
+      defaults.width,
+      defaults.height
+    );
 
     const newField: Field = {
       id: `field-${activeTool}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
       type: activeTool,
-      x,
-      y,
+      x: clamped.x,
+      y: clamped.y,
       width: defaults.width,
       height: defaults.height,
       page: currentPage,
@@ -150,9 +187,9 @@ export default function FieldPlacer({
             key={field.id}
             field={field}
             scale={scale}
-            isPlacing={isPlacing}
             isSelected={selectedFieldId === field.id}
             isEditing={editingFieldId === field.id}
+            clampPosition={clampPosition}
             onSelect={() => setSelectedFieldId(field.id)}
             onStartEdit={() => {
               setSelectedFieldId(field.id);
@@ -177,9 +214,9 @@ export default function FieldPlacer({
 interface DraggableFieldProps {
   field: Field;
   scale: number;
-  isPlacing: boolean;
   isSelected: boolean;
   isEditing: boolean;
+  clampPosition: (x: number, y: number, w: number, h: number) => { x: number; y: number };
   onSelect: () => void;
   onStartEdit: () => void;
   onCommitEdit: (value: string) => void;
@@ -192,9 +229,9 @@ interface DraggableFieldProps {
 function DraggableField({
   field,
   scale,
-  isPlacing,
   isSelected,
   isEditing,
+  clampPosition,
   onSelect,
   onStartEdit,
   onCommitEdit,
@@ -205,6 +242,8 @@ function DraggableField({
 }: DraggableFieldProps) {
   const colour = FIELD_COLOURS[field.type];
   const [draftLabel, setDraftLabel] = useState(field.label || field.type);
+  const [livePos, setLivePos] = useState<{ x: number; y: number } | null>(null);
+  const [liveSize, setLiveSize] = useState<{ width: number; height: number } | null>(null);
 
   useEffect(() => {
     if (isEditing) {
@@ -212,78 +251,143 @@ function DraggableField({
     }
   }, [isEditing, field.label, field.type]);
 
-  // ── Drag ──────────────────────────────────────────────────────────────────
-  const dragStart = useRef<{ mx: number; my: number; fx: number; fy: number } | null>(null);
+  // ── Drag (works in BOTH Select mode and active placing mode) ──────────────
+  const dragStart = useRef<{ mx: number; my: number; fx: number; fy: number; moved: boolean } | null>(null);
+  const latestPosRef = useRef<{ x: number; y: number } | null>(null);
 
-  const handleDragPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (isEditing) return;
-    e.stopPropagation();
-    onSelect();
-    if (isPlacing) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragStart.current = { mx: e.clientX, my: e.clientY, fx: field.x, fy: field.y };
-  }, [isEditing, isPlacing, onSelect, field.x, field.y]);
+  const handleDragPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (isEditing || e.button !== 0) return;
+      e.stopPropagation();
+      onSelect();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      dragStart.current = { mx: e.clientX, my: e.clientY, fx: field.x, fy: field.y, moved: false };
+      latestPosRef.current = null;
+    },
+    [isEditing, onSelect, field.x, field.y]
+  );
 
-  const handleDragPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragStart.current) return;
-    e.stopPropagation();
-    const dx = (e.clientX - dragStart.current.mx) / scale;
-    const dy = (e.clientY - dragStart.current.my) / scale;
-    onMove(field.id, Math.max(0, dragStart.current.fx + dx), Math.max(0, dragStart.current.fy + dy));
-  }, [field.id, scale, onMove]);
+  const handleDragPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!dragStart.current) return;
+      e.stopPropagation();
+      const dx = (e.clientX - dragStart.current.mx) / scale;
+      const dy = (e.clientY - dragStart.current.my) / scale;
+      if (!dragStart.current.moved && Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+      dragStart.current.moved = true;
+      const next = clampPosition(
+        dragStart.current.fx + dx,
+        dragStart.current.fy + dy,
+        field.width,
+        field.height
+      );
+      latestPosRef.current = next;
+      setLivePos(next);
+    },
+    [scale, clampPosition, field.width, field.height]
+  );
 
-  const handleDragPointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    e.stopPropagation();
+  const finishDrag = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.stopPropagation();
+      const didMove = dragStart.current?.moved;
+      const finalPos = latestPosRef.current;
+      dragStart.current = null;
+      latestPosRef.current = null;
+      setLivePos(null);
+      if (didMove && finalPos) {
+        onMove(field.id, finalPos.x, finalPos.y);
+      }
+    },
+    [field.id, onMove]
+  );
+
+  const cancelDrag = useCallback(() => {
     dragStart.current = null;
+    latestPosRef.current = null;
+    setLivePos(null);
   }, []);
 
-  // ── Resize ────────────────────────────────────────────────────────────────
-  const resizeStart = useRef<{ mx: number; my: number; fw: number; fh: number } | null>(null);
+  // ── Resize (committed once on pointerup for a single clean Undo step) ─────
+  const resizeStart = useRef<{ mx: number; my: number; fw: number; fh: number; resized: boolean } | null>(null);
+  const latestSizeRef = useRef<{ width: number; height: number } | null>(null);
 
-  const handleResizePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    e.stopPropagation();
-    onSelect();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    resizeStart.current = { mx: e.clientX, my: e.clientY, fw: field.width, fh: field.height };
-  }, [onSelect, field.width, field.height]);
+  const handleResizePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      onSelect();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      resizeStart.current = { mx: e.clientX, my: e.clientY, fw: field.width, fh: field.height, resized: false };
+      latestSizeRef.current = null;
+    },
+    [onSelect, field.width, field.height]
+  );
 
-  const handleResizePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (!resizeStart.current) return;
-    e.stopPropagation();
-    const dw = (e.clientX - resizeStart.current.mx) / scale;
-    const dh = (e.clientY - resizeStart.current.my) / scale;
-    onResize(
-      field.id,
-      Math.max(20, resizeStart.current.fw + dw),
-      Math.max(18, resizeStart.current.fh + dh)
-    );
-  }, [field.id, scale, onResize]);
+  const handleResizePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!resizeStart.current) return;
+      e.stopPropagation();
+      const dw = (e.clientX - resizeStart.current.mx) / scale;
+      const dh = (e.clientY - resizeStart.current.my) / scale;
+      if (!resizeStart.current.resized && Math.abs(dw) < 1 && Math.abs(dh) < 1) return;
+      resizeStart.current.resized = true;
+      const next = {
+        width: Math.max(20, resizeStart.current.fw + dw),
+        height: Math.max(18, resizeStart.current.fh + dh),
+      };
+      latestSizeRef.current = next;
+      setLiveSize(next);
+    },
+    [scale]
+  );
 
-  const handleResizePointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    e.stopPropagation();
+  const finishResize = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.stopPropagation();
+      const didResize = resizeStart.current?.resized;
+      const finalSize = latestSizeRef.current;
+      resizeStart.current = null;
+      latestSizeRef.current = null;
+      setLiveSize(null);
+      if (didResize && finalSize) {
+        onResize(field.id, finalSize.width, finalSize.height);
+      }
+    },
+    [field.id, onResize]
+  );
+
+  const cancelResize = useCallback(() => {
     resizeStart.current = null;
+    latestSizeRef.current = null;
+    setLiveSize(null);
   }, []);
+
+  const displayX = livePos ? livePos.x : field.x;
+  const displayY = livePos ? livePos.y : field.y;
+  const displayW = liveSize ? liveSize.width : field.width;
+  const displayH = liveSize ? liveSize.height : field.height;
 
   return (
     <div
       style={{
         position: 'absolute',
-        left: field.x * scale,
-        top: field.y * scale,
-        width: field.width * scale,
-        height: field.height * scale,
+        left: displayX * scale,
+        top: displayY * scale,
+        width: displayW * scale,
+        height: displayH * scale,
         border: isSelected ? '2px solid #D4A832' : `2px dashed ${colour}`,
         backgroundColor: isSelected ? 'rgba(212, 168, 50, 0.20)' : `${colour}18`,
         boxShadow: isSelected ? '0 0 0 2px rgba(212, 168, 50, 0.35)' : undefined,
         borderRadius: 4,
         overflow: 'visible',
-        cursor: isPlacing ? 'crosshair' : 'move',
+        cursor: isEditing ? 'text' : livePos ? 'grabbing' : 'move',
         userSelect: 'none',
         touchAction: 'none',
-        zIndex: isSelected ? 15 : 10,
+        zIndex: livePos || liveSize ? 25 : isSelected ? 15 : 10,
       }}
       onClick={(e) => {
-        if (!isPlacing) e.stopPropagation();
+        e.stopPropagation();
         onSelect();
       }}
       onDoubleClick={(e) => {
@@ -292,8 +396,9 @@ function DraggableField({
       }}
       onPointerDown={handleDragPointerDown}
       onPointerMove={handleDragPointerMove}
-      onPointerUp={handleDragPointerUp}
-      title="Drag to move • Double-click to rename • Ctrl+D to duplicate • Delete to remove"
+      onPointerUp={finishDrag}
+      onPointerCancel={cancelDrag}
+      title="Drag to move • Arrow keys to nudge • Double-click to rename • Ctrl+D to duplicate • Delete to remove"
     >
       {/* Label or inline rename input */}
       <div
@@ -346,9 +451,11 @@ function DraggableField({
           touchAction: 'none',
           borderTopLeftRadius: 3,
         }}
+        onClick={(e) => e.stopPropagation()}
         onPointerDown={handleResizePointerDown}
         onPointerMove={handleResizePointerMove}
-        onPointerUp={handleResizePointerUp}
+        onPointerUp={finishResize}
+        onPointerCancel={cancelResize}
       />
 
       {/* Delete button (top-right) */}
