@@ -269,22 +269,56 @@ export interface DetectedField {
 }
 
 // Detect blank fillable fields on a rendered PDF page using Gemini Vision AI
-export async function detectPageFields(payload: {
-  image_base64: string;
-  mime_type: 'image/jpeg' | 'image/png' | 'image/webp';
-  page: number;
-  page_width: number;
-  page_height: number;
-}): Promise<DetectedField[]> {
-  const res = await apiRequest<{ success: boolean; data: { page: number; fields: DetectedField[] } }>(
-    '/ai/detect-fields',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+export async function detectPageFields(
+  payload: {
+    image_base64: string;
+    mime_type: 'image/jpeg' | 'image/png' | 'image/webp';
+    page: number;
+    page_width: number;
+    page_height: number;
+  },
+  signal?: AbortSignal
+): Promise<DetectedField[]> {
+  const controller = new AbortController();
+  let didTimeout = false;
+  const timeoutId = setTimeout(() => {
+    didTimeout = true;
+    controller.abort();
+  }, 35_000);
+
+  const forwardAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) {
+      clearTimeout(timeoutId);
+      const abortErr = new Error('AI detection cancelled.');
+      abortErr.name = 'AbortError';
+      throw abortErr;
     }
-  );
-  return res?.data?.fields || [];
+    signal.addEventListener('abort', forwardAbort, { once: true });
+  }
+
+  try {
+    const res = await apiRequest<{ success: boolean; data: { page: number; fields: DetectedField[] } }>(
+      '/ai/detect-fields',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      }
+    );
+    return res?.data?.fields || [];
+  } catch (err: any) {
+    if (didTimeout) {
+      throw new Error('AI detection timed out — please retry or place fields manually.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+    if (signal) {
+      signal.removeEventListener('abort', forwardAbort);
+    }
+  }
 }
 
 // Get envelope data for signing (token-based public endpoint)

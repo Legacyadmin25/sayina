@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
 import { toast } from 'react-hot-toast';
 import { detectPageFields, createTemplateWithFields } from '@/lib/api/api';
-import { renderPdfPageToImage } from '@/lib/pdfPageRenderer';
+import { renderPdfPageToImage, openPdfForRendering, RenderedPdfPage } from '@/lib/pdfPageRenderer';
 import { Step3Props, Field } from '@/lib/types/envelope';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
@@ -19,6 +19,7 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
   const [lastAiBatchIds, setLastAiBatchIds] = useState<string[]>([]);
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
   const cancelScanRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const handleSaveTemplate = async () => {
     if (!data.file) return;
@@ -36,18 +37,8 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
     }
   };
 
-  const scanSinglePage = async (pageNum: number): Promise<Field[]> => {
-    if (!data.file) return [];
-    const rendered = await renderPdfPageToImage(data.file, pageNum);
-    const detected = await detectPageFields({
-      image_base64: rendered.imageBase64,
-      mime_type: rendered.mimeType,
-      page: pageNum,
-      page_width: rendered.pageWidth,
-      page_height: rendered.pageHeight,
-    });
-
-    return detected.map((field) => ({
+  const mapDetectedToFields = (detected: Awaited<ReturnType<typeof detectPageFields>>, pageNum: number): Field[] =>
+    detected.map((field) => ({
       id: `field-ai-${field.type}-${pageNum}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       type: field.type,
       label: field.label,
@@ -59,14 +50,37 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
       signerId: activeSignerId,
       required: field.required,
     }));
+
+  const scanRenderedPage = async (rendered: RenderedPdfPage, pageNum: number, signal?: AbortSignal): Promise<Field[]> => {
+    const detected = await detectPageFields(
+      {
+        image_base64: rendered.imageBase64,
+        mime_type: rendered.mimeType,
+        page: pageNum,
+        page_width: rendered.pageWidth,
+        page_height: rendered.pageHeight,
+      },
+      signal
+    );
+    return mapDetectedToFields(detected, pageNum);
+  };
+
+  const handleStopScan = () => {
+    cancelScanRef.current = true;
+    abortControllerRef.current?.abort();
   };
 
   const handleDetectCurrentPage = async () => {
     if (!data.file || isDetecting) return;
+    cancelScanRef.current = false;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setIsDetecting(true);
     setDetectStatus(`Scanning page ${currentPage}...`);
     try {
-      const added = await scanSinglePage(currentPage);
+      const rendered = await renderPdfPageToImage(data.file, currentPage);
+      if (cancelScanRef.current) return;
+      const added = await scanRenderedPage(rendered, currentPage, controller.signal);
       if (added.length === 0) {
         toast('No blank fillable fields detected on this page.', { icon: 'ℹ️' });
       } else {
@@ -74,10 +88,14 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
         setLastAiBatchIds(added.map((f) => f.id));
         toast.success(`✨ Added ${added.length} field(s) on page ${currentPage}! Drag to adjust any box.`);
       }
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : 'AI detection failed.';
-      toast.error(msg);
+    } catch (error: any) {
+      if (cancelScanRef.current || error?.name === 'AbortError') {
+        toast('AI scan cancelled.');
+      } else {
+        toast.error(error instanceof Error ? error.message : 'AI detection failed.');
+      }
     } finally {
+      abortControllerRef.current = null;
       setIsDetecting(false);
       setDetectStatus('');
     }
@@ -86,18 +104,40 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
   const handleDetectAllPages = async () => {
     if (!data.file || isDetecting) return;
     const totalToScan = Math.min(numPages || 1, MAX_AUTO_SCAN_PAGES);
+    const CONCURRENCY = 3;
     cancelScanRef.current = false;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setIsDetecting(true);
     const allAdded: Field[] = [];
+    let session: Awaited<ReturnType<typeof openPdfForRendering>> | null = null;
 
     try {
-      for (let p = 1; p <= totalToScan; p += 1) {
+      session = await openPdfForRendering(data.file);
+      for (let start = 1; start <= totalToScan; start += CONCURRENCY) {
         if (cancelScanRef.current) break;
-        setDetectStatus(`Scanning page ${p} of ${totalToScan}...`);
-        const pageFields = await scanSinglePage(p);
-        if (pageFields.length > 0) {
-          allAdded.push(...pageFields);
-          setFields((prev) => [...prev, ...pageFields]);
+        const batchPages: number[] = [];
+        for (let p = start; p < start + CONCURRENCY && p <= totalToScan; p += 1) {
+          batchPages.push(p);
+        }
+        const label =
+          batchPages.length === 1
+            ? `Scanning page ${batchPages[0]} of ${totalToScan}...`
+            : `Scanning pages ${batchPages[0]}–${batchPages[batchPages.length - 1]} of ${totalToScan}...`;
+        setDetectStatus(label);
+
+        const renderedBatch = await Promise.all(
+          batchPages.map(async (p) => ({ pageNum: p, rendered: await session!.renderPage(p) }))
+        );
+        if (cancelScanRef.current) break;
+
+        const results = await Promise.all(
+          renderedBatch.map(({ pageNum, rendered }) => scanRenderedPage(rendered, pageNum, controller.signal))
+        );
+        const batchAdded = results.flat();
+        if (batchAdded.length > 0) {
+          allAdded.push(...batchAdded);
+          setFields((prev) => [...prev, ...batchAdded]);
         }
       }
 
@@ -111,13 +151,17 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
       } else if (!cancelScanRef.current) {
         toast('No blank fillable fields detected.', { icon: 'ℹ️' });
       }
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : 'AI detection failed.';
-      toast.error(msg);
-      if (allAdded.length > 0) {
-        setLastAiBatchIds(allAdded.map((f) => f.id));
+    } catch (error: any) {
+      if (cancelScanRef.current || error?.name === 'AbortError') {
+        if (allAdded.length > 0) setLastAiBatchIds(allAdded.map((f) => f.id));
+        toast('AI scan cancelled.');
+      } else {
+        toast.error(error instanceof Error ? error.message : 'AI detection failed.');
+        if (allAdded.length > 0) setLastAiBatchIds(allAdded.map((f) => f.id));
       }
     } finally {
+      if (session) await session.destroy();
+      abortControllerRef.current = null;
       setIsDetecting(false);
       setDetectStatus('');
     }
@@ -187,9 +231,7 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
                   </span>
                   <button
                     type="button"
-                    onClick={() => {
-                      cancelScanRef.current = true;
-                    }}
+                    onClick={handleStopScan}
                     className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-gray-300 text-gray-700 hover:bg-gray-50"
                   >
                     Stop

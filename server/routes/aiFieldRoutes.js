@@ -26,7 +26,7 @@ router.get('/status', protect, (req, res) => {
     success: true,
     data: {
       enabled: isAiConfigured(),
-      model: process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
+      model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
     },
   });
 });

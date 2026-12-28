@@ -416,6 +416,7 @@ describe('AI Field Detection Coordinate Mapping', () => {
   test('classifies transient Gemini 503/429 errors for retry & model fallback', () => {
     expect(isTransientGeminiError({ status: 503, message: 'high demand' })).toBe(true);
     expect(isTransientGeminiError({ message: '429 rate limit exceeded' })).toBe(true);
+    expect(isTransientGeminiError({ isTimeout: true, message: 'timed out' })).toBe(true);
     expect(isTransientGeminiError({ status: 401, message: 'API key not valid' })).toBe(false);
   });
 

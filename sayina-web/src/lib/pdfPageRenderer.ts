@@ -1,7 +1,7 @@
 /**
  * Offscreen PDF page renderer using the local PDF.js worker (/pdf.worker.min.js).
- * Produces crisp JPEG base64 images plus the exact scale=1.0 PDF viewport dimensions
- * so AI-detected bounding boxes align 1:1 with Sayina's FieldPlacer overlay.
+ * Produces crisp, compact JPEG base64 images plus exact scale=1.0 PDF viewport
+ * dimensions so AI-detected bounding boxes align 1:1 with FieldPlacer.
  */
 
 export interface RenderedPdfPage {
@@ -12,12 +12,16 @@ export interface RenderedPdfPage {
   numPages: number;
 }
 
-const MAX_RENDER_WIDTH = 1400;
+export interface PdfRenderSession {
+  numPages: number;
+  renderPage: (pageNumber: number) => Promise<RenderedPdfPage>;
+  destroy: () => Promise<void>;
+}
 
-export async function renderPdfPageToImage(
-  file: File,
-  pageNumber: number
-): Promise<RenderedPdfPage> {
+const MAX_RENDER_WIDTH = 1100;
+const JPEG_QUALITY = 0.78;
+
+export async function openPdfForRendering(file: File): Promise<PdfRenderSession> {
   if (typeof window === 'undefined') {
     throw new Error('PDF rendering is only available in the browser.');
   }
@@ -30,13 +34,13 @@ export async function renderPdfPageToImage(
   const loadingTask = pdfjs.getDocument({ data: arrayBuffer });
   const pdfDoc = await loadingTask.promise;
 
-  try {
+  const renderPage = async (pageNumber: number): Promise<RenderedPdfPage> => {
     const safePage = Math.max(1, Math.min(pageNumber, pdfDoc.numPages));
     const page = await pdfDoc.getPage(safePage);
 
     // Exact scale=1.0 dimensions matching <Page scale={scale} /> in DocumentViewer
     const baseViewport = page.getViewport({ scale: 1.0 });
-    const renderScale = Math.min(2.0, Math.max(1.2, MAX_RENDER_WIDTH / baseViewport.width));
+    const renderScale = Math.min(1.8, Math.max(1.0, MAX_RENDER_WIDTH / baseViewport.width));
     const renderViewport = page.getViewport({ scale: renderScale });
 
     const canvas = document.createElement('canvas');
@@ -53,7 +57,7 @@ export async function renderPdfPageToImage(
 
     await page.render({ canvasContext: ctx, viewport: renderViewport }).promise;
 
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    const dataUrl = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
     const imageBase64 = dataUrl.replace(/^data:image\/jpeg;base64,/i, '');
 
     return {
@@ -63,9 +67,29 @@ export async function renderPdfPageToImage(
       pageHeight: baseViewport.height,
       numPages: pdfDoc.numPages,
     };
-  } finally {
+  };
+
+  const destroy = async () => {
     try {
       await pdfDoc.destroy();
     } catch (_) {}
+  };
+
+  return {
+    numPages: pdfDoc.numPages,
+    renderPage,
+    destroy,
+  };
+}
+
+export async function renderPdfPageToImage(
+  file: File,
+  pageNumber: number
+): Promise<RenderedPdfPage> {
+  const session = await openPdfForRendering(file);
+  try {
+    return await session.renderPage(pageNumber);
+  } finally {
+    await session.destroy();
   }
 }

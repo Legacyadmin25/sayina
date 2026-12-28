@@ -8,18 +8,37 @@
  * are never retained on Google's servers after inference.
  */
 
-const DEFAULT_MODEL = process.env.GEMINI_MODEL || 'gemini-4-hydrogen';
-const FALLBACK_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-4-neon'];
+const DEFAULT_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen'];
 const ALLOWED_TYPES = new Set(['text', 'signature', 'initials', 'date', 'checkbox']);
 const MAX_FIELDS_PER_PAGE = 60;
+const MODEL_TIMEOUT_MS = 18000;
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const withTimeout = (promise, ms, label) =>
+  new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const err = new Error(`${label} timed out after ${Math.round(ms / 1000)}s`);
+      err.isTimeout = true;
+      reject(err);
+    }, ms);
+    Promise.resolve(promise).then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
 
 const isTransientGeminiError = (err) => {
+  if (err?.isTimeout) return true;
   const status = Number(err?.status || err?.statusCode || err?.code || 0);
-  if ([503, 429, 500].includes(status)) return true;
+  if ([503, 429, 500, 504].includes(status)) return true;
   const msg = String(err?.message || err || '');
-  return /503|429|UNAVAILABLE|high demand|overloaded|temporarily|rate limit/i.test(msg);
+  return /503|429|504|UNAVAILABLE|high demand|overloaded|temporarily|rate limit|timed out/i.test(msg);
 };
 
 const FIELD_DETECTION_SCHEMA = {
@@ -271,23 +290,27 @@ async function detectFormFieldsOnPage({
     (m, idx, arr) => m && arr.indexOf(m) === idx
   );
 
+  const startedAt = Date.now();
   let interaction = null;
   let lastError = null;
   let usedModel = preferredModel;
 
   for (const model of candidateModels) {
-    let shouldFallback = false;
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
-      try {
-        interaction = await ai.interactions.create({
+    try {
+      interaction = await withTimeout(
+        ai.interactions.create({
           model,
           store: false,
+          generation_config: {
+            thinking_level: 'minimal',
+            max_output_tokens: 4096,
+          },
           input: [
             {
               type: 'image',
               data: cleanBase64,
               mime_type: mimeType,
-              resolution: 'high',
+              resolution: 'medium',
             },
             {
               type: 'text',
@@ -299,31 +322,25 @@ async function detectFormFieldsOnPage({
             mime_type: 'application/json',
             schema: FIELD_DETECTION_SCHEMA,
           },
-        });
-        usedModel = model;
-        break;
-      } catch (err) {
-        lastError = err;
-        if (!isTransientGeminiError(err)) {
-          throw err;
-        }
-        if (attempt === 1) {
-          console.warn(`[aiFieldDetection] Model ${model} transient error (${err.message}); retrying in 1s...`);
-          await sleep(1000);
-        } else {
-          console.warn(`[aiFieldDetection] Model ${model} unavailable (${err.message}); falling back...`);
-          shouldFallback = true;
-        }
+        }),
+        MODEL_TIMEOUT_MS,
+        `Model ${model}`
+      );
+      usedModel = model;
+      break;
+    } catch (err) {
+      lastError = err;
+      if (!isTransientGeminiError(err)) {
+        throw err;
       }
+      console.warn(`[aiFieldDetection] Model ${model} failed/timed out (${err.message}); switching to fallback...`);
     }
-    if (interaction) break;
-    if (!shouldFallback) break;
   }
 
   if (!interaction) {
     throw lastError || new Error('AI field detection is temporarily unavailable.');
   }
-  console.log(`[aiFieldDetection] Page ${pageNumber} scanned with ${usedModel}`);
+  console.log(`[aiFieldDetection] Page ${pageNumber} scanned with ${usedModel} in ${Date.now() - startedAt}ms`);
 
   const rawText = extractJsonText(interaction?.output_text);
   if (!rawText) {
