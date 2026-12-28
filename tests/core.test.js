@@ -36,6 +36,7 @@ const { renderBrandedEmail } = require('../server/services/emailService');
 const {
   convertBoxToFieldCoords,
   deduplicateFields,
+  resolveVerticalOverlaps,
   isTransientGeminiError,
 } = require('../server/services/aiFieldDetectionService');
 const {
@@ -416,6 +417,27 @@ describe('AI Field Detection Coordinate Mapping', () => {
     expect(isTransientGeminiError({ status: 503, message: 'high demand' })).toBe(true);
     expect(isTransientGeminiError({ message: '429 rate limit exceeded' })).toBe(true);
     expect(isTransientGeminiError({ status: 401, message: 'API key not valid' })).toBe(false);
+  });
+
+  test('anchors thin underline detections bottom-up so boxes sit ON the line', () => {
+    // 600x800 page: ymin=250 (y=200), ymax=260 (y=208) -> rawHeight = 8pt on underline at y=208
+    const textCoords = convertBoxToFieldCoords([250, 100, 260, 500], 600, 800, 'text');
+    expect(textCoords.height).toBe(18);
+    expect(textCoords.y + textCoords.height).toBeCloseTo(208, 1);
+
+    const sigCoords = convertBoxToFieldCoords([400, 100, 410, 400], 600, 800, 'signature');
+    expect(sigCoords.height).toBe(30);
+    expect(sigCoords.y + sigCoords.height).toBeCloseTo(328, 1);
+  });
+
+  test('resolveVerticalOverlaps trims stacked rows while preserving lower bottom edge', () => {
+    const resolved = resolveVerticalOverlaps([
+      { type: 'text', x: 60, y: 100, width: 200, height: 18 },
+      { type: 'text', x: 60, y: 114, width: 200, height: 22 }, // bottom = 136
+    ]);
+    expect(resolved[0].y + resolved[0].height).toBe(118);
+    expect(resolved[1].y).toBe(120);
+    expect(resolved[1].y + resolved[1].height).toBe(136);
   });
 });
 

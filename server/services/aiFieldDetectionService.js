@@ -71,9 +71,10 @@ const DETECTION_PROMPT = [
   'CRITICAL placement rules:',
   '1. Return `box_2d` as [ymin, xmin, ymax, xmax] normalized from 0 to 1000.',
   '2. Cover ONLY the blank fillable line/box where the user will type, check, or sign — DO NOT include the printed field label text (for example, for "Full Name: ________", box only the blank underline after the colon).',
-  '3. Skip fields that already clearly contain handwritten or printed user answers — EXCEPT always include empty signature, initial, or signing-date spaces.',
-  '4. Keep `label` concise (1–4 words, e.g. "Full Name", "ID Number", "Signature", "Date Signed", "Terms Checkbox").',
-  '5. If there are no empty fields on this page, return {"fields": []}.',
+  '3. For underlined blanks (e.g. "Name: ________" or "Signature: ________"), place ymax directly ON the horizontal underline and ymin directly ABOVE it covering the writing area — NEVER extend below the underline into the next row.',
+  '4. Skip fields that already clearly contain handwritten or printed user answers — EXCEPT always include empty signature, initial, or signing-date spaces.',
+  '5. Keep `label` concise (1–4 words, e.g. "Full Name", "ID Number", "Signature", "Date Signed", "Terms Checkbox").',
+  '6. If there are no empty fields on this page, return {"fields": []}.',
 ].join('\n');
 
 const getApiKey = () => (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
@@ -106,10 +107,12 @@ function convertBoxToFieldCoords(box2d, pageWidth, pageHeight, type = 'text') {
   const rawLeft = Math.min(xmin, xmax);
   const rawRight = Math.max(xmin, xmax);
 
+  const rawBottomPx = (rawBottom / 1000) * ph;
   let x = (rawLeft / 1000) * pw;
   let y = (rawTop / 1000) * ph;
   let width = ((rawRight - rawLeft) / 1000) * pw;
-  let height = ((rawBottom - rawTop) / 1000) * ph;
+  const rawHeight = ((rawBottom - rawTop) / 1000) * ph;
+  let height = rawHeight;
 
   const safeType = ALLOWED_TYPES.has(type) ? type : 'text';
 
@@ -121,16 +124,29 @@ function convertBoxToFieldCoords(box2d, pageWidth, pageHeight, type = 'text') {
     y = cy - size / 2;
     width = size;
     height = size;
-  } else if (safeType === 'signature') {
-    width = Math.max(110, width);
-    height = Math.max(36, Math.min(90, height));
-  } else if (safeType === 'initials') {
-    width = Math.max(48, Math.min(130, width));
-    height = Math.max(26, Math.min(70, height));
   } else {
-    // text or date
-    width = Math.max(50, width);
-    height = Math.max(22, Math.min(48, height));
+    let minH = 18;
+    let maxH = 40;
+    if (safeType === 'signature') {
+      width = Math.max(110, width);
+      minH = 30;
+      maxH = 72;
+    } else if (safeType === 'initials') {
+      width = Math.max(48, Math.min(130, width));
+      minH = 22;
+      maxH = 56;
+    } else {
+      // text or date
+      width = Math.max(50, width);
+    }
+
+    if (rawHeight < minH) {
+      // Thin underline detection: anchor bottom edge ON the underline and grow upward
+      height = minH;
+      y = rawBottomPx - height;
+    } else {
+      height = Math.min(maxH, rawHeight);
+    }
   }
 
   // Clamp inside page bounds
@@ -174,6 +190,43 @@ function deduplicateFields(fields = []) {
     if (kept.length >= MAX_FIELDS_PER_PAGE) break;
   }
   return kept;
+}
+
+/**
+ * Trim slight vertical overlaps between stacked form rows while keeping each
+ * lower field's bottom edge anchored on its underline.
+ */
+function resolveVerticalOverlaps(fields = []) {
+  const sorted = fields
+    .map((f) => ({ ...f }))
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+
+  for (let i = 0; i < sorted.length; i += 1) {
+    const lower = sorted[i];
+    if (!lower || lower.type === 'checkbox') continue;
+
+    for (let j = 0; j < i; j += 1) {
+      const upper = sorted[j];
+      if (!upper || upper.type === 'checkbox') continue;
+
+      const horizOverlap =
+        Math.min(upper.x + upper.width, lower.x + lower.width) - Math.max(upper.x, lower.x);
+      if (horizOverlap <= 8) continue;
+
+      const upperBottom = upper.y + upper.height + 2;
+      if (lower.y < upperBottom) {
+        const minH = lower.type === 'signature' ? 22 : lower.type === 'initials' ? 18 : 15;
+        const lowerBottom = lower.y + lower.height;
+        const nextY = Math.min(upperBottom, lowerBottom - minH);
+        if (nextY > lower.y) {
+          lower.y = Math.round(nextY * 10) / 10;
+          lower.height = Math.round(Math.max(minH, lowerBottom - lower.y) * 10) / 10;
+        }
+      }
+    }
+  }
+
+  return sorted;
 }
 
 function extractJsonText(rawText) {
@@ -306,7 +359,7 @@ async function detectFormFieldsOnPage({
     });
   }
 
-  return deduplicateFields(normalized);
+  return resolveVerticalOverlaps(deduplicateFields(normalized));
 }
 
 module.exports = {
@@ -314,5 +367,6 @@ module.exports = {
   isTransientGeminiError,
   convertBoxToFieldCoords,
   deduplicateFields,
+  resolveVerticalOverlaps,
   detectFormFieldsOnPage,
 };
