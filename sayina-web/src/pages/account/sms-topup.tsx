@@ -96,7 +96,7 @@ export default function SmsTopupPage() {
   const paymentStatus = router.query.status;
 
   return (
-    <DashboardLayout title="Top Up SMS Credits" activePage="billing">
+    <DashboardLayout title="Top Up SMS Credits" activePage="sms-credits">
       <div className="mb-6">
         <Link href="/account/subscription" className="text-sm text-[#8A6D1B] hover:underline">
           &larr; Back to Subscription &amp; Billing
