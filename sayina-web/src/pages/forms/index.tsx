@@ -329,12 +329,19 @@ export default function FormsDashboardPage() {
                 </div>
 
                 <div className="flex items-center gap-2 pt-2 border-t border-gray-100 mt-auto flex-wrap">
-                  {isBuilder && (
+                  {isBuilder ? (
                     <Link
                       href={`/forms/builder?id=${form.id}`}
                       className="px-2.5 py-1.5 rounded-lg bg-[#141414] hover:bg-black text-white text-[11px] font-semibold transition-colors"
                     >
                       Edit Form
+                    </Link>
+                  ) : (
+                    <Link
+                      href={`/templates/${form.id}/edit`}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#141414] hover:bg-black text-[#D4A832] text-[11px] font-semibold transition-colors"
+                    >
+                      Edit Fields
                     </Link>
                   )}
                   <button

@@ -34,6 +34,8 @@ interface FieldPlacerProps {
   isPlacing: boolean;
   keepPlacing?: boolean;
   setIsPlacing: (isPlacing: boolean) => void;
+  selectedFieldId?: string | null;
+  onSelectField?: (id: string | null) => void;
 }
 
 export default function FieldPlacer({
@@ -46,16 +48,33 @@ export default function FieldPlacer({
   isPlacing,
   keepPlacing = true,
   setIsPlacing,
+  selectedFieldId: controlledSelectedFieldId,
+  onSelectField,
 }: FieldPlacerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [selectedFieldId, setSelectedFieldId] = useState<string | null>(null);
+  const [internalSelectedFieldId, setInternalSelectedFieldId] = useState<string | null>(null);
   const [editingFieldId, setEditingFieldId] = useState<string | null>(null);
+
+  const selectedFieldId =
+    controlledSelectedFieldId !== undefined ? controlledSelectedFieldId : internalSelectedFieldId;
+
+  const setSelectedFieldId = useCallback(
+    (id: string | null) => {
+      if (controlledSelectedFieldId === undefined) {
+        setInternalSelectedFieldId(id);
+      }
+      if (onSelectField) {
+        onSelectField(id);
+      }
+    },
+    [controlledSelectedFieldId, onSelectField]
+  );
 
   // Clear selection when switching pages
   useEffect(() => {
     setSelectedFieldId(null);
     setEditingFieldId(null);
-  }, [currentPage]);
+  }, [currentPage, setSelectedFieldId]);
 
   // Clamp coordinates within the visible PDF page bounds when known
   const clampPosition = useCallback(
@@ -367,6 +386,7 @@ function DraggableField({
   const displayY = livePos ? livePos.y : field.y;
   const displayW = liveSize ? liveSize.width : field.width;
   const displayH = liveSize ? liveSize.height : field.height;
+  const isRequired = field.required !== false;
 
   return (
     <div
@@ -379,6 +399,7 @@ function DraggableField({
         border: isSelected ? '2px solid #D4A832' : `2px dashed ${colour}`,
         backgroundColor: isSelected ? 'rgba(212, 168, 50, 0.20)' : `${colour}18`,
         boxShadow: isSelected ? '0 0 0 2px rgba(212, 168, 50, 0.35)' : undefined,
+        opacity: isRequired || isSelected ? 1 : 0.78,
         borderRadius: 4,
         overflow: 'visible',
         cursor: isEditing ? 'text' : livePos ? 'grabbing' : 'move',
@@ -434,7 +455,28 @@ function DraggableField({
             className="w-full h-full bg-white/95 text-gray-900 text-[11px] px-1 rounded outline-none border border-[#D4A832]"
           />
         ) : (
-          <span className="truncate">{field.type === 'checkbox' ? '☐' : (field.label || field.type)}</span>
+          <span className="inline-flex items-center gap-1 max-w-full truncate">
+            <span className="truncate">{field.type === 'checkbox' ? '☐' : (field.label || field.type)}</span>
+            {isRequired ? (
+              <span style={{ color: '#dc2626', fontWeight: 800, flexShrink: 0 }} title="Mandatory field">*</span>
+            ) : (
+              <span
+                style={{
+                  fontSize: Math.max(7, 8 * scale),
+                  lineHeight: 1,
+                  padding: '1px 3px',
+                  borderRadius: 3,
+                  backgroundColor: '#e5e7eb',
+                  color: '#4b5563',
+                  fontWeight: 700,
+                  flexShrink: 0,
+                }}
+                title="Optional field"
+              >
+                OPT
+              </span>
+            )}
+          </span>
         )}
       </div>
 

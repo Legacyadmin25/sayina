@@ -734,12 +734,22 @@ export default function TemplatesPage() {
                       Edit Builder →
                     </Link>
                   ) : (
-                    <Link
-                      href={`/envelopes/create?templateId=${tpl.id}`}
-                      className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg bg-[#D4A832] hover:bg-[#c49a28] text-[#1a1a1a] text-xs font-bold transition-colors"
-                    >
-                      Use Template →
-                    </Link>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <Link
+                        href={`/envelopes/create?templateId=${tpl.id}`}
+                        className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg bg-[#D4A832] hover:bg-[#c49a28] text-[#1a1a1a] text-xs font-bold transition-colors"
+                      >
+                        Use Template →
+                      </Link>
+                      {tpl.is_owner && (
+                        <Link
+                          href={`/templates/${tpl.id}/edit`}
+                          className="inline-flex items-center justify-center px-2.5 py-1.5 rounded-lg bg-[#141414] hover:bg-black text-[#D4A832] text-xs font-bold transition-colors"
+                        >
+                          Edit Fields
+                        </Link>
+                      )}
+                    </div>
                   )}
                   {tpl.is_owner && (
                     <button

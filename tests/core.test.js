@@ -386,6 +386,13 @@ describe('Express API Security Posture', () => {
       .send({ name: 'Test' });
     expect(res.status).toBe(401);
   });
+
+  test('PUT /api/v1/templates/:id/fields requires authentication (401)', async () => {
+    const res = await request(app)
+      .put('/api/v1/templates/00000000-0000-0000-0000-000000000000/fields')
+      .send({ fields: [] });
+    expect(res.status).toBe(401);
+  });
 });
 
 describe('AI Field Detection Coordinate Mapping', () => {

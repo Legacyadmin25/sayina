@@ -68,6 +68,14 @@ export default function PDFViewer({
   const [translateProgress, setTranslateProgress] = useState(0);
   const historyRef = useRef<Field[][]>([]);
   const [canUndo, setCanUndo] = useState(false);
+  const [selectedFieldId, setSelectedFieldId] = useState<string | null>(null);
+
+  // Clear selection if selected field no longer exists (e.g. deleted or undo)
+  useEffect(() => {
+    if (selectedFieldId && !fields.some((f) => f.id === selectedFieldId)) {
+      setSelectedFieldId(null);
+    }
+  }, [fields, selectedFieldId]);
 
   // Keep activeSignerId synced whenever parent changes signerId prop
   useEffect(() => {
@@ -249,6 +257,40 @@ export default function PDFViewer({
   }
 
   const currentPageFieldCount = fields.filter((f) => f.page === currentPage).length;
+  const selectedField = selectedFieldId ? fields.find((f) => f.id === selectedFieldId) || null : null;
+  const requiredCount = fields.filter((f) => f.required !== false).length;
+  const optionalCount = fields.length - requiredCount;
+
+  const handleToggleSelectedRequired = () => {
+    if (!selectedField) return;
+    const nextRequired = selectedField.required === false;
+    handleFieldChange(
+      fields.map((f) => (f.id === selectedField.id ? { ...f, required: nextRequired } : f))
+    );
+  };
+
+  const handleUpdateSelectedLabel = (label: string) => {
+    if (!selectedField) return;
+    handleFieldChange(
+      fields.map((f) => (f.id === selectedField.id ? { ...f, label } : f))
+    );
+  };
+
+  const handleDeleteSelected = () => {
+    if (!selectedField) return;
+    handleFieldChange(fields.filter((f) => f.id !== selectedField.id));
+    setSelectedFieldId(null);
+  };
+
+  const handleSetAllRequired = (required: boolean) => {
+    if (fields.length === 0) return;
+    handleFieldChange(fields.map((f) => ({ ...f, required })));
+    toast.success(
+      required
+        ? `All ${fields.length} field(s) marked Mandatory *`
+        : `All ${fields.length} field(s) marked Optional`
+    );
+  };
 
   return (
     <div className="flex flex-col h-full rounded-lg overflow-hidden">
@@ -404,6 +446,87 @@ export default function PDFViewer({
         )}
       </div>
 
+      {/* Field Properties & Mandatory Bar (builder mode) */}
+      {mode === 'builder' && (
+        <div className="bg-gray-50 border-b border-secondary-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          {selectedField ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2 py-0.5 rounded bg-white border border-gray-200 font-semibold uppercase tracking-wider text-[10px] text-gray-600">
+                {selectedField.type}
+              </span>
+              <label className="inline-flex items-center gap-1.5 text-gray-600">
+                <span className="font-medium">Label:</span>
+                <input
+                  type="text"
+                  value={selectedField.label ?? ''}
+                  onChange={(e) => handleUpdateSelectedLabel(e.target.value)}
+                  placeholder="Field label"
+                  className="bg-white border border-gray-300 rounded px-2 py-1 text-xs text-gray-900 w-40 sm:w-52 focus:outline-none focus:ring-2 focus:ring-[#D4A832]/50 focus:border-[#D4A832]"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={handleToggleSelectedRequired}
+                title="Toggle whether signers must fill this field before submitting"
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold border transition-colors cursor-pointer ${
+                  selectedField.required !== false
+                    ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+                    : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-100'
+                }`}
+              >
+                {selectedField.required !== false ? '* Mandatory' : 'Optional'}
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteSelected}
+                className="px-2 py-1 rounded-md text-red-600 hover:bg-red-50 font-medium transition-colors cursor-pointer"
+                title="Delete selected field"
+              >
+                Delete
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 text-gray-600">
+              <span className="font-semibold text-gray-800">{fields.length} field(s)</span>
+              <span>·</span>
+              <span className="text-red-700 font-medium">{requiredCount} mandatory</span>
+              <span>·</span>
+              <span className={optionalCount > 0 ? 'text-amber-700 font-semibold' : 'text-gray-500'}>
+                {optionalCount} optional
+              </span>
+              {fields.length > 0 && (
+                <span className="hidden sm:inline text-gray-400">
+                  — click any field box to rename or toggle Mandatory / Optional
+                </span>
+              )}
+            </div>
+          )}
+
+          {fields.length > 0 && (
+            <div className="flex items-center gap-2">
+              {optionalCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleSetAllRequired(true)}
+                  className="px-2.5 py-1 rounded-md bg-[#141414] hover:bg-black text-[#D4A832] font-semibold transition-colors cursor-pointer"
+                >
+                  Make All Mandatory
+                </button>
+              )}
+              {requiredCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleSetAllRequired(false)}
+                  className="px-2 py-1 rounded-md text-gray-500 hover:text-gray-800 hover:bg-gray-200/70 font-medium transition-colors cursor-pointer"
+                >
+                  Mark All Optional
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Active multi-place indicator bar */}
       {mode === 'builder' && isPlacing && (
         <div className="bg-[#FEF8E2] border-b border-[#D4A832]/30 px-3 py-1 text-xs text-[#6B5416] flex items-center justify-between">
@@ -446,6 +569,8 @@ export default function PDFViewer({
                 activeSignerId={activeSignerId}
                 fields={fields}
                 onChange={handleFieldChange}
+                selectedFieldId={selectedFieldId}
+                onSelectField={setSelectedFieldId}
               />
             ) : mode === 'preview' ? (
               <div className="absolute inset-0 z-10 pointer-events-none">

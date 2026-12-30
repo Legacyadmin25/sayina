@@ -586,6 +586,32 @@ export async function deleteTemplate(templateId: string): Promise<void> {
   return apiRequest<void>(`/templates/${templateId}`, { method: 'DELETE' });
 }
 
+export async function updateTemplateFields(
+  templateId: string,
+  payload: {
+    name?: string;
+    description?: string;
+    fields: Array<{
+      type: string;
+      page: number;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      required?: boolean;
+      label?: string;
+      signer_role?: string;
+    }>;
+  }
+): Promise<TemplateDetail> {
+  const res = await apiRequest<{ data: TemplateDetail }>(`/templates/${templateId}/fields`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.data;
+}
+
 export async function updatePublicFormSettings(
   templateId: string,
   payload: PublicFormSettingsPayload

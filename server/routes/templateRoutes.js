@@ -101,6 +101,18 @@ router.post(
 );
 
 /**
+ * @route   PUT /api/v1/templates/:id/fields
+ * @desc    Atomically replace all saved fields (and optionally name/description) on a template
+ * @access  Private
+ */
+router.put(
+  '/:id/fields',
+  protect,
+  verifiedEmail,
+  templateController.replaceTemplateFields
+);
+
+/**
  * @route   PUT /api/v1/templates/fields/:fieldId
  * @desc    Update template field
  * @access  Private

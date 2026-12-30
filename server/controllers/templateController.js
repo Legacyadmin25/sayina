@@ -323,7 +323,6 @@ const updateTemplate = async (req, res, next) => {
         category: category || template.category,
         is_public: is_public !== undefined ? is_public : template.is_public,
         updated_at: db.fn.now(),
-        updated_by: userId
       });
 
     // Log event
@@ -866,12 +865,106 @@ const streamTemplateFile = async (req, res, next) => {
   }
 };
 
+/**
+ * @desc    Atomically replace all saved fields (and optionally name/description) on a PDF template
+ * @route   PUT /api/v1/templates/:id/fields
+ * @access  Private
+ */
+const replaceTemplateFields = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { name, description, fields } = req.body || {};
+    const userId = req.user.id;
+    const orgId = req.user.org_id;
+
+    const template = await db('templates')
+      .where({ id, org_id: orgId })
+      .first();
+
+    if (!template) {
+      return next(new ApiError(404, 'Template not found or does not belong to your organization'));
+    }
+
+    if (!Array.isArray(fields)) {
+      return next(new ApiError(400, 'fields must be an array'));
+    }
+
+    if (fields.length > 500) {
+      return next(new ApiError(400, 'A template cannot have more than 500 fields'));
+    }
+
+    await db.transaction(async (trx) => {
+      const templateUpdates = { updated_at: db.fn.now() };
+      if (typeof name === 'string' && name.trim()) {
+        templateUpdates.name = name.trim().slice(0, 200);
+      }
+      if (description !== undefined) {
+        templateUpdates.description =
+          typeof description === 'string' && description.trim() ? description.trim() : null;
+      }
+
+      await trx('templates').where({ id }).update(templateUpdates);
+      await trx('template_fields').where({ template_id: id }).delete();
+
+      if (fields.length > 0) {
+        const rows = fields.map((f) => ({
+          id: uuidv4(),
+          template_id: id,
+          type: normalizeTemplateFieldType(f.type),
+          page: Math.max(1, parseInt(f.page, 10) || 1),
+          x: Number(f.x ?? 0) || 0,
+          y: Number(f.y ?? 0) || 0,
+          width: Math.max(16, Number(f.width) || 140),
+          height: Math.max(16, Number(f.height) || 26),
+          required: f.required !== false,
+          signer_role: f.signer_role || 'signer',
+          label: f.label ? String(f.label).slice(0, 64) : null,
+        }));
+        await trx('template_fields').insert(rows);
+      }
+    });
+
+    const updatedTemplate = await db('templates').where({ id }).first();
+    const savedFields = await db('template_fields')
+      .where({ template_id: id })
+      .orderBy('page', 'asc')
+      .orderBy('y', 'asc');
+
+    await logSystemEvent({
+      user_id: userId,
+      action: 'template_fields_updated',
+      metadata: {
+        template_id: id,
+        template_name: updatedTemplate.name,
+        field_count: savedFields.length,
+        required_count: savedFields.filter((f) => f.required !== false).length,
+      },
+      ip_address: req.ip,
+      user_agent: req.headers['user-agent'],
+    }).catch(() => {});
+
+    return res.status(200).json({
+      success: true,
+      message: 'Template saved successfully',
+      data: {
+        ...updatedTemplate,
+        is_owner: true,
+        field_count: savedFields.length,
+        fields: savedFields,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   createTemplate,
   getTemplates,
   getTemplateById,
   updateTemplate,
   deleteTemplate,
+  replaceTemplateFields,
   addTemplateField,
   updateTemplateField,
   deleteTemplateField,
