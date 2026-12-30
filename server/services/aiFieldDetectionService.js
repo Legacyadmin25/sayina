@@ -9,10 +9,25 @@
  */
 
 const DEFAULT_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
-const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen'];
+const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-4-hydrogen'];
+const MINIMAL_THINKING_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.6-flash',
+  'gemini-3.1-flash-lite',
+  'gemini-3-flash-preview',
+  'gemini-robotics-er-2-preview',
+];
 const ALLOWED_TYPES = new Set(['text', 'signature', 'initials', 'date', 'checkbox']);
 const MAX_FIELDS_PER_PAGE = 60;
 const MODEL_TIMEOUT_MS = 18000;
+
+const getThinkingLevelForModel = (model) => {
+  const normalized = String(model || '').trim().toLowerCase();
+  if (MINIMAL_THINKING_MODELS.some((m) => normalized === m || normalized.startsWith(`${m}-`))) {
+    return 'minimal';
+  }
+  return 'low';
+};
 
 const withTimeout = (promise, ms, label) =>
   new Promise((resolve, reject) => {
@@ -39,6 +54,19 @@ const isTransientGeminiError = (err) => {
   if ([503, 429, 500, 504].includes(status)) return true;
   const msg = String(err?.message || err || '');
   return /503|429|504|UNAVAILABLE|high demand|overloaded|temporarily|rate limit|timed out/i.test(msg);
+};
+
+const shouldFallbackModel = (err) => {
+  if (isTransientGeminiError(err)) return true;
+  const status = Number(err?.status || err?.statusCode || err?.code || 0);
+  if (status === 401 || status === 403) return false;
+  const msg = String(err?.message || err || '');
+  if (/api key|permission denied|unauthenticated/i.test(msg)) return false;
+  if (status === 404 || /not found|does not exist/i.test(msg)) return true;
+  if (status === 400 && /thinking.?level|not supported for this model|model.+not supported/i.test(msg)) {
+    return true;
+  }
+  return false;
 };
 
 const FIELD_DETECTION_SCHEMA = {
@@ -302,7 +330,7 @@ async function detectFormFieldsOnPage({
           model,
           store: false,
           generation_config: {
-            thinking_level: 'minimal',
+            thinking_level: getThinkingLevelForModel(model),
             max_output_tokens: 4096,
           },
           input: [
@@ -330,7 +358,7 @@ async function detectFormFieldsOnPage({
       break;
     } catch (err) {
       lastError = err;
-      if (!isTransientGeminiError(err)) {
+      if (!shouldFallbackModel(err)) {
         throw err;
       }
       console.warn(`[aiFieldDetection] Model ${model} failed/timed out (${err.message}); switching to fallback...`);
@@ -382,6 +410,8 @@ async function detectFormFieldsOnPage({
 module.exports = {
   isAiConfigured,
   isTransientGeminiError,
+  shouldFallbackModel,
+  getThinkingLevelForModel,
   convertBoxToFieldCoords,
   deduplicateFields,
   resolveVerticalOverlaps,

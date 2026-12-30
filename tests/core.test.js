@@ -38,6 +38,8 @@ const {
   deduplicateFields,
   resolveVerticalOverlaps,
   isTransientGeminiError,
+  getThinkingLevelForModel,
+  shouldFallbackModel,
 } = require('../server/services/aiFieldDetectionService');
 const {
   slugifyPublicForm,
@@ -418,6 +420,26 @@ describe('AI Field Detection Coordinate Mapping', () => {
     expect(isTransientGeminiError({ message: '429 rate limit exceeded' })).toBe(true);
     expect(isTransientGeminiError({ isTimeout: true, message: 'timed out' })).toBe(true);
     expect(isTransientGeminiError({ status: 401, message: 'API key not valid' })).toBe(false);
+  });
+
+  test('selects supported thinking_level per Gemini model', () => {
+    expect(getThinkingLevelForModel('gemini-3.5-flash-lite')).toBe('minimal');
+    expect(getThinkingLevelForModel('gemini-3.6-flash')).toBe('minimal');
+    expect(getThinkingLevelForModel('gemini-4-hydrogen')).toBe('low');
+    expect(getThinkingLevelForModel('gemini-3.8-flash')).toBe('low');
+    expect(getThinkingLevelForModel('unknown-model')).toBe('low');
+  });
+
+  test('falls back on model-specific 400 thinking-level errors but not auth errors', () => {
+    expect(
+      shouldFallbackModel({
+        status: 400,
+        message: 'Thinking level THINKING_LEVEL_MINIMAL is not supported for this model',
+      })
+    ).toBe(true);
+    expect(shouldFallbackModel({ status: 404, message: 'Model not found' })).toBe(true);
+    expect(shouldFallbackModel({ status: 401, message: 'API key not valid' })).toBe(false);
+    expect(shouldFallbackModel({ status: 403, message: 'Permission denied' })).toBe(false);
   });
 
   test('anchors thin underline detections bottom-up so boxes sit ON the line', () => {
