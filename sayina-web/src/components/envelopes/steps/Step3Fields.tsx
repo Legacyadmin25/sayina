@@ -49,6 +49,7 @@ export default function Step3Fields({ data, onBack, onNext }: Step3Props) {
       page: pageNum,
       signerId: activeSignerId,
       required: field.required,
+      ...(field.group_name ? { groupName: field.group_name } : {}),
     }));
 
   const scanRenderedPage = async (rendered: RenderedPdfPage, pageNum: number, signal?: AbortSignal): Promise<Field[]> => {

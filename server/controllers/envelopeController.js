@@ -1126,6 +1126,9 @@ const submitWizard = (req, res, next) => {
           height:      Number(field.height) || 40,
           required:    field.required !== false,
           label:       field.label || null,
+          group_name:  (typeof (field.groupName ?? field.group_name) === 'string' && String(field.groupName ?? field.group_name).trim())
+            ? String(field.groupName ?? field.group_name).trim().slice(0, 64)
+            : null,
           options:     field.options ? JSON.stringify(field.options) : null,
         });
       }
@@ -1493,18 +1496,10 @@ const signEnvelopeWithToken = async (req, res, next) => {
       }
     }
 
-    // Validate all required fields for this signer are filled
-    for (const f of signerFields) {
-      if (!f.required) continue;
-      const val = submittedMap.get(String(f.id));
-      const isEmpty =
-        val === undefined ||
-        val === null ||
-        (typeof val === 'string' && val.trim() === '') ||
-        (f.type === 'checkbox' && val === false);
-      if (isEmpty) {
-        return next(new ApiError(400, `Please complete all required fields (${f.label || f.type})`));
-      }
+    // Validate all required fields for this signer are filled (including checkbox choice groups)
+    const validation = validateRequiredSignerFields(signerFields, submittedMap);
+    if (!validation.valid) {
+      return next(new ApiError(400, validation.message));
     }
 
     const signerName = `${signer.first_name || ''} ${signer.last_name || ''}`.trim() || signer.email;
@@ -1800,6 +1795,56 @@ const signEnvelopeWithToken = async (req, res, next) => {
   }
 };
 
+/**
+ * Validate required signer fields, treating checkboxes that share a `group_name`
+ * as mutually exclusive "pick at least 1" choice groups (e.g. Yes / No pairs).
+ */
+const validateRequiredSignerFields = (signerFields = [], submittedMap = new Map()) => {
+  const checkboxGroups = new Map();
+
+  for (const f of signerFields) {
+    const rawGroup = f.type === 'checkbox' && typeof f.group_name === 'string' ? f.group_name.trim() : '';
+    if (rawGroup) {
+      const key = rawGroup.toLowerCase();
+      const existing = checkboxGroups.get(key) || { label: rawGroup, required: false, fields: [] };
+      if (f.required !== false) existing.required = true;
+      existing.fields.push(f);
+      checkboxGroups.set(key, existing);
+      continue;
+    }
+
+    if (!f.required) continue;
+    const val = submittedMap.get(String(f.id));
+    const isEmpty =
+      val === undefined ||
+      val === null ||
+      (typeof val === 'string' && val.trim() === '') ||
+      (f.type === 'checkbox' && val !== true && val !== 'true');
+    if (isEmpty) {
+      return {
+        valid: false,
+        message: `Please complete all required fields (${f.label || f.type})`,
+      };
+    }
+  }
+
+  for (const group of checkboxGroups.values()) {
+    if (!group.required) continue;
+    const hasSelection = group.fields.some((f) => {
+      const val = submittedMap.get(String(f.id));
+      return val === true || val === 'true';
+    });
+    if (!hasSelection) {
+      return {
+        valid: false,
+        message: `Please select an option for: ${group.label}`,
+      };
+    }
+  }
+
+  return { valid: true };
+};
+
 module.exports = {
   createEnvelope,
   getEnvelopes,
@@ -1815,4 +1860,5 @@ module.exports = {
   getEnvelopeForSigning,
   streamSigningDocument,
   signEnvelopeWithToken,
+  validateRequiredSignerFields,
 };

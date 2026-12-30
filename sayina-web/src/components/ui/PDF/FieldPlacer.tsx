@@ -454,9 +454,11 @@ function DraggableField({
             }}
             className="w-full h-full bg-white/95 text-gray-900 text-[11px] px-1 rounded outline-none border border-[#D4A832]"
           />
+        ) : field.type === 'checkbox' ? (
+          <span style={{ fontSize: Math.max(10, 13 * scale), lineHeight: 1 }}>☐</span>
         ) : (
           <span className="inline-flex items-center gap-1 max-w-full truncate">
-            <span className="truncate">{field.type === 'checkbox' ? '☐' : (field.label || field.type)}</span>
+            <span className="truncate">{field.label || field.type}</span>
             {isRequired ? (
               <span style={{ color: '#dc2626', fontWeight: 800, flexShrink: 0 }} title="Mandatory field">*</span>
             ) : (
@@ -479,6 +481,75 @@ function DraggableField({
           </span>
         )}
       </div>
+
+      {/* Floating badge above checkboxes so small square boxes stay crisp and legible */}
+      {!isEditing && field.type === 'checkbox' && (
+        <div
+          style={{
+            position: 'absolute',
+            top: -13,
+            left: -2,
+            pointerEvents: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 2,
+            whiteSpace: 'nowrap',
+            zIndex: 22,
+          }}
+        >
+          {field.groupName ? (
+            <span
+              style={{
+                fontSize: 8.5,
+                lineHeight: 1,
+                fontWeight: 700,
+                padding: '2px 4px',
+                borderRadius: 4,
+                backgroundColor: isRequired ? '#FEF3C7' : '#F3F4F6',
+                color: isRequired ? '#92400E' : '#4B5563',
+                border: isRequired ? '1px solid #F59E0B' : '1px solid #D1D5DB',
+                boxShadow: '0 1px 2px rgba(0,0,0,0.08)',
+              }}
+              title={isRequired ? `Choice group "${field.groupName}" — pick 1 required` : `Choice group "${field.groupName}" — optional`}
+            >
+              {field.groupName}
+              {isRequired ? <span style={{ color: '#dc2626', marginLeft: 2 }}>*</span> : null}
+            </span>
+          ) : isRequired ? (
+            <span
+              style={{
+                fontSize: 9,
+                lineHeight: 1,
+                fontWeight: 800,
+                padding: '1px 3px',
+                borderRadius: 3,
+                backgroundColor: '#FEE2E2',
+                color: '#DC2626',
+                border: '1px solid #FCA5A5',
+              }}
+              title="Mandatory checkbox"
+            >
+              *
+            </span>
+          ) : (
+            <span
+              style={{
+                fontSize: 7.5,
+                lineHeight: 1,
+                fontWeight: 700,
+                padding: '1.5px 3px',
+                borderRadius: 3,
+                backgroundColor: '#F3F4F6',
+                color: '#4B5563',
+                border: '1px solid #D1D5DB',
+              }}
+              title="Optional checkbox"
+            >
+              OPT
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Resize handle (bottom-right corner) */}
       <div

@@ -261,11 +261,62 @@ export default function PDFViewer({
   const requiredCount = fields.filter((f) => f.required !== false).length;
   const optionalCount = fields.length - requiredCount;
 
+  const existingCheckboxGroups = Array.from(
+    new Set(
+      fields
+        .filter((f) => f.type === 'checkbox' && f.groupName && f.groupName.trim())
+        .map((f) => f.groupName!.trim())
+    )
+  ).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+  const getNextSuggestedGroupName = () => {
+    const used = new Set(existingCheckboxGroups.map((g) => g.toLowerCase()));
+    let n = 1;
+    while (used.has(`q${n}`)) n += 1;
+    return `Q${n}`;
+  };
+
   const handleToggleSelectedRequired = () => {
     if (!selectedField) return;
     const nextRequired = selectedField.required === false;
+    const groupKey =
+      selectedField.type === 'checkbox' && selectedField.groupName?.trim()
+        ? selectedField.groupName.trim().toLowerCase()
+        : '';
     handleFieldChange(
-      fields.map((f) => (f.id === selectedField.id ? { ...f, required: nextRequired } : f))
+      fields.map((f) => {
+        if (groupKey && f.type === 'checkbox' && f.groupName?.trim().toLowerCase() === groupKey) {
+          return { ...f, required: nextRequired };
+        }
+        return f.id === selectedField.id ? { ...f, required: nextRequired } : f;
+      })
+    );
+  };
+
+  const handleUpdateSelectedGroup = (rawValue: string) => {
+    if (!selectedField || selectedField.type !== 'checkbox') return;
+    const trimmed = rawValue.trim().slice(0, 64);
+    const matchingExisting = trimmed
+      ? fields.find(
+          (f) =>
+            f.id !== selectedField.id &&
+            f.type === 'checkbox' &&
+            f.groupName?.trim().toLowerCase() === trimmed.toLowerCase()
+        )
+      : undefined;
+
+    handleFieldChange(
+      fields.map((f) => {
+        if (f.id !== selectedField.id) return f;
+        if (!trimmed) {
+          return { ...f, groupName: undefined };
+        }
+        return {
+          ...f,
+          groupName: trimmed,
+          required: matchingExisting ? matchingExisting.required !== false : true,
+        };
+      })
     );
   };
 
@@ -476,6 +527,40 @@ export default function PDFViewer({
               >
                 {selectedField.required !== false ? '* Mandatory' : 'Optional'}
               </button>
+              {selectedField.type === 'checkbox' && (
+                <div className="inline-flex items-center gap-1.5 pl-1 border-l border-gray-300">
+                  <span className="font-medium text-gray-600 whitespace-nowrap">Choice Group:</span>
+                  <input
+                    type="text"
+                    list="sayina-checkbox-groups"
+                    value={selectedField.groupName ?? ''}
+                    onChange={(e) => handleUpdateSelectedGroup(e.target.value)}
+                    placeholder="e.g. Q1"
+                    title="Give both Yes/No checkboxes the same group name so signers pick exactly 1"
+                    className="bg-white border border-gray-300 rounded px-2 py-1 text-xs text-gray-900 w-24 focus:outline-none focus:ring-2 focus:ring-[#D4A832]/50 focus:border-[#D4A832]"
+                  />
+                  <datalist id="sayina-checkbox-groups">
+                    {existingCheckboxGroups.map((g) => (
+                      <option key={g} value={g} />
+                    ))}
+                  </datalist>
+                  {!selectedField.groupName?.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateSelectedGroup(getNextSuggestedGroupName())}
+                      className="px-2 py-1 rounded-md bg-[#FEF8E2] hover:bg-[#fcf1c3] border border-[#D4A832] text-[#6B5416] font-semibold whitespace-nowrap cursor-pointer"
+                      title="Create a new Yes/No choice group and mark it mandatory"
+                    >
+                      + Pair ({getNextSuggestedGroupName()})
+                    </button>
+                  )}
+                  {selectedField.groupName?.trim() && selectedField.required !== false && (
+                    <span className="text-[11px] font-semibold text-amber-700 whitespace-nowrap">
+                      (Pick 1 required)
+                    </span>
+                  )}
+                </div>
+              )}
               <button
                 type="button"
                 onClick={handleDeleteSelected}

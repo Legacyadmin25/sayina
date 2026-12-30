@@ -98,6 +98,10 @@ const FIELD_DETECTION_SCHEMA = {
             type: 'boolean',
             description: 'Whether this field appears required to complete the form',
           },
+          group_name: {
+            type: 'string',
+            description: 'Optional short choice group name (e.g. "Q1", "Q2") shared by mutually exclusive Yes/No or multiple-choice checkboxes belonging to the same question',
+          },
         },
         required: ['type', 'label', 'box_2d', 'required'],
       },
@@ -121,7 +125,8 @@ const DETECTION_PROMPT = [
   '3. For underlined blanks (e.g. "Name: ________" or "Signature: ________"), place ymax directly ON the horizontal underline and ymin directly ABOVE it covering the writing area — NEVER extend below the underline into the next row.',
   '4. Skip fields that already clearly contain handwritten or printed user answers — EXCEPT always include empty signature, initial, or signing-date spaces.',
   '5. Keep `label` concise (1–4 words, e.g. "Full Name", "ID Number", "Signature", "Date Signed", "Terms Checkbox").',
-  '6. If there are no empty fields on this page, return {"fields": []}.',
+  '6. For mutually exclusive Yes/No or single-choice checkbox pairs belonging to the same question, assign BOTH checkboxes the exact same short `group_name` (e.g. "Q1", "Q2", "Q3") and set `required: true`. Leave standalone checkboxes (like "I agree") without `group_name`.',
+  '7. If there are no empty fields on this page, return {"fields": []}.',
 ].join('\n');
 
 const getApiKey = () => (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
@@ -395,11 +400,17 @@ async function detectFormFieldsOnPage({
       .trim()
       .slice(0, 48) || type;
 
+    const groupName =
+      type === 'checkbox' && typeof item?.group_name === 'string' && item.group_name.trim()
+        ? item.group_name.trim().slice(0, 64)
+        : undefined;
+
     normalized.push({
       type,
       label,
       page: Number(pageNumber) || 1,
       required: item?.required !== false,
+      ...(groupName ? { group_name: groupName } : {}),
       ...coords,
     });
   }

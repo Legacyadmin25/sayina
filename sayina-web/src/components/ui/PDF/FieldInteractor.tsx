@@ -172,7 +172,28 @@ export default function FieldInteractor({
   }, [fields.length]);
 
   const handleFieldChange = (fieldId: string, value: any) => {
-    setFieldValues((prev) => ({ ...prev, [fieldId]: value }));
+    const targetField = relevantFields.find((f) => f.id === fieldId);
+    const groupKey =
+      targetField?.type === 'checkbox' && targetField.groupName?.trim()
+        ? targetField.groupName.trim().toLowerCase()
+        : '';
+
+    setFieldValues((prev) => {
+      const next: Record<string, any> = { ...prev, [fieldId]: value };
+      // Mutually exclusive radio behavior for grouped checkboxes (e.g. Yes / No pairs)
+      if (groupKey && value === true) {
+        for (const f of relevantFields) {
+          if (
+            f.id !== fieldId &&
+            f.type === 'checkbox' &&
+            f.groupName?.trim().toLowerCase() === groupKey
+          ) {
+            next[f.id] = false;
+          }
+        }
+      }
+      return next;
+    });
   };
 
   const openSignatureModal = (field: Field) => {
@@ -247,13 +268,49 @@ export default function FieldInteractor({
     handleFieldChange(fieldId, dataUrl);
   };
 
-  const requiredFields = relevantFields.filter((f) => f.required !== false);
-  const completedRequired = requiredFields.filter((f) => isFieldCompleted(f, fieldValues[f.id]));
+  // Partition required items: ungrouped fields + unique required checkbox choice groups
+  const checkboxGroupMap = new Map<string, { key: string; label: string; required: boolean; fields: Field[] }>();
+  const ungroupedRequiredFields: Field[] = [];
+
+  for (const f of relevantFields) {
+    const rawGroup = f.type === 'checkbox' && f.groupName?.trim() ? f.groupName.trim() : '';
+    if (rawGroup) {
+      const key = rawGroup.toLowerCase();
+      const existing = checkboxGroupMap.get(key) || { key, label: rawGroup, required: false, fields: [] };
+      if (f.required !== false) existing.required = true;
+      existing.fields.push(f);
+      checkboxGroupMap.set(key, existing);
+    } else if (f.required !== false) {
+      ungroupedRequiredFields.push(f);
+    }
+  }
+
+  const requiredGroups = Array.from(checkboxGroupMap.values()).filter((g) => g.required);
+  const satisfiedGroupKeys = new Set(
+    Array.from(checkboxGroupMap.values())
+      .filter((g) => g.fields.some((f) => fieldValues[f.id] === true))
+      .map((g) => g.key)
+  );
+
+  const totalRequiredCount = ungroupedRequiredFields.length + requiredGroups.length;
+  const completedRequiredCount =
+    ungroupedRequiredFields.filter((f) => isFieldCompleted(f, fieldValues[f.id])).length +
+    requiredGroups.filter((g) => satisfiedGroupKeys.has(g.key)).length;
 
   const handleSubmit = () => {
-    const missing = requiredFields.filter((f) => !isFieldCompleted(f, fieldValues[f.id]));
+    const missingGroup = requiredGroups.find((g) => !satisfiedGroupKeys.has(g.key));
+    if (missingGroup) {
+      toast.error(
+        `Please select an option for "${missingGroup.label}" (${completedRequiredCount}/${totalRequiredCount} required items done).`
+      );
+      return;
+    }
+
+    const missing = ungroupedRequiredFields.filter((f) => !isFieldCompleted(f, fieldValues[f.id]));
     if (missing.length > 0) {
-      toast.error(`Please complete all required fields (${completedRequired.length}/${requiredFields.length} done).`);
+      toast.error(
+        `Please complete all required fields (${completedRequiredCount}/${totalRequiredCount} done).`
+      );
       return;
     }
 
@@ -276,16 +333,26 @@ export default function FieldInteractor({
           const val = fieldValues[field.id];
           const done = isFieldCompleted(field, val);
           const isSig = isSignatureType(field.type);
+          const groupKey =
+            field.type === 'checkbox' && field.groupName?.trim()
+              ? field.groupName.trim().toLowerCase()
+              : '';
+          const groupIsSatisfied = Boolean(groupKey && satisfiedGroupKeys.has(groupKey));
+          const groupIsRequired = Boolean(groupKey && checkboxGroupMap.get(groupKey)?.required);
+          const fieldIsOptional = groupKey ? !groupIsRequired : field.required === false;
+
+          let boxBorderClass = 'border-2 border-[#D4A832] bg-[#FFFDF5]/95 hover:bg-[#FEF8E2]';
+          if (done) {
+            boxBorderClass = 'border-2 border-green-500 bg-white/95';
+          } else if (groupIsSatisfied || fieldIsOptional) {
+            boxBorderClass = 'border border-gray-300 bg-white/85 hover:border-[#D4A832]';
+          }
 
           return (
             <div
               key={field.id}
               data-cy={isSig ? 'signature-field' : `field-${field.type}`}
-              className={`absolute pointer-events-auto rounded transition-colors ${
-                done
-                  ? 'border-2 border-green-500 bg-white/95'
-                  : 'border-2 border-[#D4A832] bg-[#FFFDF5]/95 hover:bg-[#FEF8E2]'
-              }`}
+              className={`absolute pointer-events-auto rounded transition-colors ${boxBorderClass}`}
               style={{
                 left: field.x * scale,
                 top: field.y * scale,
@@ -562,10 +629,10 @@ export default function FieldInteractor({
           <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="text-sm text-gray-200">
               <span className="font-semibold text-[#D4A832]">
-                {completedRequired.length} of {requiredFields.length}
+                {completedRequiredCount} of {totalRequiredCount}
               </span>{' '}
-              required field{requiredFields.length !== 1 ? 's' : ''} completed
-              {completedRequired.length < requiredFields.length && (
+              required field{totalRequiredCount !== 1 ? 's' : ''} completed
+              {completedRequiredCount < totalRequiredCount && (
                 <span className="text-gray-400 ml-2 hidden sm:inline">
                   — click highlighted boxes on each page to sign
                 </span>
@@ -575,7 +642,7 @@ export default function FieldInteractor({
               type="button"
               data-cy="submit-signature"
               onClick={handleSubmit}
-              disabled={isSubmitting || completedRequired.length < requiredFields.length}
+              disabled={isSubmitting || completedRequiredCount < totalRequiredCount}
               className="w-full sm:w-auto px-6 py-2.5 rounded-lg font-semibold text-sm bg-[#D4A832] hover:bg-[#c49a28] text-[#1a1a1a] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
               {isSubmitting ? 'Submitting & Sealing PDF...' : 'Finish & Sign Document'}

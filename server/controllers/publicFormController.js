@@ -766,6 +766,7 @@ const startPublicFormSubmission = async (req, res, next) => {
           height: Math.max(16, Number(f.height) || 26),
           required: f.required !== false,
           label: f.label ? String(f.label).slice(0, 64) : null,
+          group_name: f.group_name ? String(f.group_name).trim().slice(0, 64) : null,
         }));
       } else {
         fieldsToInsert = [

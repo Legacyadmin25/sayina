@@ -116,6 +116,7 @@ export default function SignEnvelope() {
         signerId: 0,
         label: raw.label || undefined,
         required: raw.required !== false,
+        groupName: raw.group_name || raw.groupName || undefined,
         options,
       };
     });

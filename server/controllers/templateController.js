@@ -7,6 +7,12 @@ const { buildKey, uploadLocalFile, getFileBuffer, deleteFile } = require('../ser
 const fs = require('fs');
 const path = require('path');
 
+const normalizeGroupName = (val) => {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  return trimmed ? trimmed.slice(0, 64) : null;
+};
+
 const normalizeTemplateFieldType = (t) => {
   const val = String(t || 'text').toLowerCase();
   if (val === 'initial') return 'initials';
@@ -90,6 +96,7 @@ const createTemplate = async (req, res, next) => {
           required: f.required !== false,
           signer_role: f.signer_role || 'signer',
           label: f.label ? String(f.label).slice(0, 64) : null,
+          group_name: normalizeGroupName(f.group_name ?? f.groupName),
         }));
         await trx('template_fields').insert(rows);
       }
@@ -817,6 +824,7 @@ const createTemplateFromEnvelope = async (req, res, next) => {
           required: f.required !== false,
           signer_role: 'signer',
           label: f.label ? String(f.label).slice(0, 64) : null,
+          group_name: normalizeGroupName(f.group_name ?? f.groupName),
         }));
         await trx('template_fields').insert(rows);
       }
@@ -919,6 +927,7 @@ const replaceTemplateFields = async (req, res, next) => {
           required: f.required !== false,
           signer_role: f.signer_role || 'signer',
           label: f.label ? String(f.label).slice(0, 64) : null,
+          group_name: normalizeGroupName(f.group_name ?? f.groupName),
         }));
         await trx('template_fields').insert(rows);
       }

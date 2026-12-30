@@ -83,6 +83,7 @@ export default function CreateEnvelope() {
           signerId: 0,
           label: f.label || f.type,
           required: f.required !== false,
+          groupName: f.group_name || undefined,
         }));
 
         setEnvelope((prev) => ({

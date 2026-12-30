@@ -25,6 +25,7 @@ const {
   generateSubscriptionUrl,
 } = require('../server/services/paymentService');
 const { isValidPayfastIp } = require('../server/controllers/webhookController');
+const { validateRequiredSignerFields } = require('../server/controllers/envelopeController');
 const {
   buildKey,
   uploadBuffer,
@@ -563,5 +564,54 @@ describe('Form Builder & Auto-PDF Generator (Phase 2)', () => {
       .post('/api/v1/forms/builder')
       .send({ name: 'Test Form', fields: [] });
     expect(res.status).toBe(401);
+  });
+});
+
+describe('Checkbox Choice Groups (Yes / No Validation)', () => {
+  const sampleFields = [
+    { id: 'q1-no', type: 'checkbox', label: 'No', required: true, group_name: 'Q1' },
+    { id: 'q1-yes', type: 'checkbox', label: 'Yes', required: true, group_name: 'Q1' },
+    { id: 'q2-opt-a', type: 'checkbox', label: 'Opt A', required: false, group_name: 'Q2' },
+    { id: 'q2-opt-b', type: 'checkbox', label: 'Opt B', required: false, group_name: 'Q2' },
+    { id: 'full-name', type: 'text', label: 'Full Name', required: true, group_name: null },
+  ];
+
+  test('fails when a required Yes/No choice group has neither box selected', () => {
+    const res = validateRequiredSignerFields(
+      sampleFields,
+      new Map([['full-name', 'Thabo Mokoena']])
+    );
+    expect(res.valid).toBe(false);
+    expect(res.message).toMatch(/Q1/);
+  });
+
+  test('passes when only No or only Yes is selected in a required group', () => {
+    const onlyNo = validateRequiredSignerFields(
+      sampleFields,
+      new Map([
+        ['q1-no', true],
+        ['full-name', 'Thabo Mokoena'],
+      ])
+    );
+    expect(onlyNo.valid).toBe(true);
+
+    const onlyYes = validateRequiredSignerFields(
+      sampleFields,
+      new Map([
+        ['q1-no', false],
+        ['q1-yes', true],
+        ['full-name', 'Thabo Mokoena'],
+      ])
+    );
+    expect(onlyYes.valid).toBe(true);
+  });
+
+  test('allows optional choice groups to remain unselected while still enforcing required text fields', () => {
+    const missingName = validateRequiredSignerFields(
+      sampleFields,
+      new Map([['q1-no', true]])
+    );
+    expect(missingName.valid).toBe(false);
+    expect(missingName.message).toMatch(/Full Name/);
   });
 });

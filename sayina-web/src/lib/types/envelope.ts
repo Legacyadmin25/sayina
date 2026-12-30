@@ -29,6 +29,7 @@ export interface Field {
   signerId: number;
   label?: string;       // optional label shown above the field
   required?: boolean;   // defaults to true
+  groupName?: string;   // optional choice group (e.g. "Q1") for Yes/No checkbox pairs
   options?: string[];   // for dropdown type
 }
 

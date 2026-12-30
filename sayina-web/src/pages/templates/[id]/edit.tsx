@@ -75,6 +75,7 @@ export default function EditTemplatePage() {
           signerId: 0,
           label: f.label || f.type,
           required: f.required !== false,
+          groupName: f.group_name || undefined,
         }));
 
         setTemplate(detail);
@@ -123,6 +124,7 @@ export default function EditTemplatePage() {
           height: f.height,
           required: f.required !== false,
           label: (f.label || f.type).slice(0, 64),
+          group_name: f.groupName?.trim() || null,
           signer_role: 'signer',
         })),
       });
@@ -154,6 +156,7 @@ export default function EditTemplatePage() {
       page: pageNum,
       signerId: 0,
       required: field.required,
+      ...(field.group_name ? { groupName: field.group_name } : {}),
     }));
 
   const scanRenderedPage = async (

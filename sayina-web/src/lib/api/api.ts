@@ -266,6 +266,7 @@ export interface DetectedField {
   height: number;
   page: number;
   required: boolean;
+  group_name?: string | null;
 }
 
 // Detect blank fillable fields on a rendered PDF page using Gemini Vision AI
@@ -516,6 +517,7 @@ export interface TemplateDetail extends Template {
     height: number;
     required: boolean;
     label?: string | null;
+    group_name?: string | null;
     signer_role?: string;
   }>;
 }
@@ -600,6 +602,7 @@ export async function updateTemplateFields(
       height: number;
       required?: boolean;
       label?: string;
+      group_name?: string | null;
       signer_role?: string;
     }>;
   }
